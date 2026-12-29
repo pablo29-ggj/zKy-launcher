@@ -1727,6 +1727,38 @@ jobs:
           print("v0.8 aplicado")
           PY
 
+      - name: Cierres v0.9
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          m = pathlib.Path("app_mojo/src/main")
+          res = m / "res"
+
+          # Cierre en Ajustes y Controles: un <clip> no admite un color del tema como dibujo
+          p = res / "drawable/minepb_progress.xml"
+          t, n = re.subn(r'<clip ([^>]*?)\s*android:drawable="\?attr/zkAccent"\s*/>', r'<clip \1><color android:color="?attr/zkAccent"/></clip>', p.read_text(encoding="utf-8"))
+          if n != 2:
+              raise SystemExit("No se corrigio minepb_progress")
+          p.write_text(t, encoding="utf-8")
+
+          # Barra de carga: se cargaba sin tema
+          p = m / "java/com/kdt/mcgui/TextProgressBar.java"
+          old = "ResourcesCompat.getDrawable(getResources(), R.drawable.view_text_progressbar, null)"
+          t = p.read_text(encoding="utf-8")
+          if old not in t:
+              raise SystemExit("No se encontro la barra de carga")
+          p.write_text(t.replace(old, "androidx.appcompat.content.res.AppCompatResources.getDrawable(getContext(), R.drawable.view_text_progressbar)"), encoding="utf-8")
+
+          # Icono de notificaciones de zKy (blanco, como exige Android)
+          for f in res.glob("drawable*/notif_icon.*"):
+              f.unlink()
+          (res / "drawable/notif_icon.xml").write_text(
+              '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" '
+              'android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFF" '
+              'android:pathData="M4,3H20V7L10,17H20V21H4V17L14,7H4Z"/></vector>', encoding="utf-8")
+          print("v0.9 aplicado")
+          PY
+
       - name: Obtener renderizador LTW
         uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
