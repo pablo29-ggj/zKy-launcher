@@ -1,0 +1,1151 @@
+name: zKy Launcher APK
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Descargar la base (MojoLauncher, LGPLv3)
+        uses: actions/checkout@v4
+        with:
+          repository: MojoLauncher/MojoLauncher
+          ref: 803b104c75103e6c837ca63061f202977743d103
+          submodules: true
+
+      - name: Aplicar identidad zKy
+        run: |
+          cat > /tmp/zky.py <<'PY'
+          import pathlib, re
+          res = pathlib.Path("app_mojo/src/main/res")
+
+          def sub(path, old, new):
+              p = pathlib.Path(path)
+              t = p.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit(f"No se encontro {old!r} en {path}")
+              p.write_text(t.replace(old, new), encoding="utf-8")
+
+          # Paquete propio: se instala junto a Mojo sin reemplazarlo
+          sub("app_mojo/build.gradle", "git.artdeell.mjlaunch", "com.zky.launcher")
+          # El nombre esta repetido en cada idioma
+          for s in res.glob("values*/strings.xml"):
+              t = s.read_text(encoding="utf-8")
+              t = re.sub(r'(<string name="app_short_name">)[^<]*(</string>)', r'\g<1>zKy Launcher\g<2>', t)
+              s.write_text(t.replace("MJLauncher", "zKy Launcher"), encoding="utf-8")
+
+          colors = {
+              "minebutton_color": "#8B5CF6",
+              "minebutton_secondary": "#292936",
+              "background_app": "#08080C",
+              "background_overlay": "#292936",
+              "background_status_bar": "#101016",
+              "background_bottom_bar": "#171720",
+              "secondary_text": "#A1A1AA",
+          }
+          f = res / "values/colors.xml"
+          t = f.read_text(encoding="utf-8")
+          for name, value in colors.items():
+              t, n = re.subn(rf'(<color name="{name}">)[^<]*(</color>)', rf'\g<1>{value}\g<2>', t)
+              if n != 1:
+                  raise SystemExit(f"Color no encontrado: {name}")
+          f.write_text(t, encoding="utf-8")
+          sub(res / "drawable/menu_background.xml", "#272727", "#171720")
+
+          # Icono provisional: una Z morada sobre negro
+          (res / "drawable/zky_icon.xml").write_text(
+              '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+              '    android:width="108dp" android:height="108dp"\n'
+              '    android:viewportWidth="108" android:viewportHeight="108">\n'
+              '  <path android:fillColor="#8B5CF6"\n'
+              '      android:pathData="M34,34H74V44L49,64H74V74H34V64L59,44H34Z"/>\n'
+              '</vector>\n', encoding="utf-8")
+          (res / "drawable/zky_icon_bg.xml").write_text(
+              '<shape xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '  <solid android:color="#08080C"/>\n'
+              '</shape>\n', encoding="utf-8")
+          adaptive = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '  <background android:drawable="@drawable/zky_icon_bg"/>\n'
+              '  <foreground android:drawable="@drawable/zky_icon"/>\n'
+              '</adaptive-icon>\n')
+          for n in ("ic_launcher.xml", "ic_launcher_round.xml"):
+              (res / "mipmap-anydpi-v26" / n).write_text(adaptive, encoding="utf-8")
+          print("Identidad zKy aplicada")
+          PY
+          python3 /tmp/zky.py
+
+      - name: Interfaz zKy
+        run: |
+          set -e
+          cat > app_mojo/src/main/res/layout/fragment_launcher.xml <<'ZKY_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+            android:id="@+id/fragment_menu_main" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:orientation="vertical" android:background="@drawable/zky_background">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:background="#101016">
+              <ImageView android:layout_width="44dp" android:layout_height="match_parent" android:padding="4dp" android:src="@drawable/zk_logo" android:contentDescription="zKy"/>
+              <HorizontalScrollView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="match_parent">
+                <TextView android:id="@+id/nav_boost" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center"
+                  android:paddingHorizontal="14dp" android:text="⚡ Optimizar" android:textStyle="bold" android:textColor="#A78BFA" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                <TextView android:id="@+id/nav_settings" style="@null" android:layout_width="wrap_content" android:layout_height="match_parent"
+                  android:gravity="center" android:paddingHorizontal="14dp" android:text="Ajustes" android:textColor="#FFFFFF" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                <TextView android:id="@+id/nav_versions" style="@null" android:layout_width="wrap_content" android:layout_height="match_parent"
+                  android:gravity="center" android:paddingHorizontal="14dp" android:text="Versiones" android:textColor="#FFFFFF" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                <TextView android:id="@+id/nav_controls" style="@null" android:layout_width="wrap_content" android:layout_height="match_parent"
+                  android:gravity="center" android:paddingHorizontal="14dp" android:text="Controles" android:textColor="#FFFFFF" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                <TextView android:id="@+id/nav_mods" style="@null" android:layout_width="wrap_content" android:layout_height="match_parent"
+                  android:gravity="center" android:paddingHorizontal="14dp" android:text="Mods" android:textColor="#FFFFFF" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                <TextView android:id="@+id/nav_modpacks" style="@null" android:layout_width="wrap_content" android:layout_height="match_parent"
+                  android:gravity="center" android:paddingHorizontal="14dp" android:text="Modpacks" android:textColor="#FFFFFF" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                <TextView android:id="@+id/nav_textures" style="@null" android:layout_width="wrap_content" android:layout_height="match_parent"
+                  android:gravity="center" android:paddingHorizontal="14dp" android:text="Texturas" android:textColor="#FFFFFF" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                <TextView android:id="@+id/nav_shaders" style="@null" android:layout_width="wrap_content" android:layout_height="match_parent"
+                  android:gravity="center" android:paddingHorizontal="14dp" android:text="Shaders" android:textColor="#FFFFFF" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                <TextView android:id="@+id/nav_logs" style="@null" android:layout_width="wrap_content" android:layout_height="match_parent"
+                  android:gravity="center" android:paddingHorizontal="14dp" android:text="Logs" android:textColor="#FFFFFF" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                <TextView android:id="@+id/nav_jar" style="@null" android:layout_width="wrap_content" android:layout_height="match_parent"
+                  android:gravity="center" android:paddingHorizontal="14dp" android:text="Ejecutar .jar" android:textColor="#FFFFFF" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                <TextView android:id="@+id/nav_horizon" style="@null" android:layout_width="wrap_content" android:layout_height="match_parent"
+                  android:gravity="center" android:paddingHorizontal="14dp" android:text="Horizon" android:textColor="#FFFFFF" android:textSize="13sp"
+                  android:background="?android:attr/selectableItemBackground"/>
+                </LinearLayout>
+              </HorizontalScrollView>
+            </LinearLayout>
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#6D28D9"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:padding="8dp">
+              <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="zKy Launcher" android:textSize="28sp" android:textStyle="bold" android:textColor="#FFFFFF"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Java Edition" android:textColor="#A78BFA"/>
+              </LinearLayout>
+              <LinearLayout android:layout_width="170dp" android:layout_height="match_parent" android:orientation="vertical" android:padding="8dp" android:background="@drawable/zky_panel">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tu Skin" android:textStyle="bold" android:textColor="#FFFFFF"/>
+                <git.artdeell.mojo.ZkySkinView android:id="@+id/skin_view" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+                <TextView android:id="@+id/skin_button" android:layout_width="match_parent" android:layout_height="34dp" android:gravity="center" android:text="Cargar skin" android:textColor="#FFFFFF" android:background="@drawable/zky_panel"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:text="Solo vista previa" android:textSize="10sp" android:textColor="#A1A1AA"/>
+              </LinearLayout>
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="60dp" android:padding="8dp" android:background="#101016">
+              <TextView android:id="@+id/play_button" android:layout_width="150dp" android:layout_height="match_parent" android:gravity="center"
+                android:text="▶  PLAY" android:textSize="20sp" android:textStyle="bold" android:textColor="#FFFFFF" android:background="@drawable/zky_play"/>
+              <com.kdt.mcgui.mcVersionSpinner android:id="@+id/mc_version_spinner" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:layout_marginStart="8dp" android:background="@drawable/zky_panel" android:drawableEnd="@drawable/spinner_arrow"
+                app:drawableEndPadding="8dp" app:drawableEndSize="14dp" app:drawableStartIntegerScaling="true" app:drawableStartSize="32dp"/>
+              <TextView android:id="@+id/open_files_button" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginStart="8dp"
+                android:gravity="center" android:paddingHorizontal="14dp" android:text="Carpeta" android:textColor="#FFFFFF" android:background="@drawable/zky_panel"/>
+              <TextView android:id="@+id/edit_profile_button" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginStart="8dp"
+                android:gravity="center" android:paddingHorizontal="14dp" android:text="Editar perfil" android:textColor="#FFFFFF" android:background="@drawable/zky_panel"/>
+            </LinearLayout>
+          </LinearLayout>
+          ZKY_EOF
+          cp app_mojo/src/main/res/layout/fragment_launcher.xml app_mojo/src/main/res/layout-land/fragment_launcher.xml
+          cat > app_mojo/src/main/res/drawable/zky_background.xml <<'ZKY_EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+            <gradient android:angle="45" android:startColor="#241046" android:centerColor="#08080C" android:endColor="#08080C"/>
+          </shape>
+          ZKY_EOF
+          cat > app_mojo/src/main/res/drawable/zky_panel.xml <<'ZKY_EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+            <solid android:color="#CC171720"/>
+            <stroke android:width="1dp" android:color="#6D28D9"/>
+            <corners android:radius="10dp"/>
+          </shape>
+          ZKY_EOF
+          cat > app_mojo/src/main/res/drawable/zky_play.xml <<'ZKY_EOF'
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+            <gradient android:angle="0" android:startColor="#6D28D9" android:endColor="#8B5CF6"/>
+            <corners android:radius="10dp"/>
+          </shape>
+          ZKY_EOF
+          cat > app_mojo/src/main/java/git/artdeell/mojo/fragments/MainMenuFragment.java <<'ZKY_EOF'
+          package git.artdeell.mojo.fragments;
+
+          import static git.artdeell.mojo.Tools.openPath;
+          import static git.artdeell.mojo.Tools.shareLog;
+
+          import android.content.Context;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.widget.Toast;
+
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
+          import androidx.annotation.NonNull;
+          import androidx.annotation.Nullable;
+          import androidx.fragment.app.Fragment;
+
+          import com.kdt.mcgui.ProgressLayout;
+          import com.kdt.mcgui.mcVersionSpinner;
+
+          import java.io.File;
+
+          import git.artdeell.mojo.CustomControlsActivity;
+          import git.artdeell.mojo.LauncherActivity;
+          import git.artdeell.mojo.R;
+          import git.artdeell.mojo.Tools;
+          import git.artdeell.mojo.ZkyBoost;
+          import git.artdeell.mojo.ZkySkinView;
+          import git.artdeell.mojo.contracts.OpenDocumentWithExtension;
+          import git.artdeell.mojo.extra.ExtraConstants;
+          import git.artdeell.mojo.extra.ExtraCore;
+          import git.artdeell.mojo.instances.Instance;
+          import git.artdeell.mojo.instances.Instances;
+          import git.artdeell.mojo.prefs.screens.LauncherPreferenceFragment;
+          import git.artdeell.mojo.utils.FileUtils;
+
+          public class MainMenuFragment extends Fragment {
+              public static final String TAG = "MainMenuFragment";
+              private static final String HORIZON_PACKAGE = "io.github.juanluci.starling";
+              private static final String HORIZON_URL = "https://github.com/starling-client/starling/releases";
+
+              private ZkySkinView mSkinView;
+
+              private final ActivityResultLauncher<Object> mModInstallerLauncher =
+                      registerForActivityResult(new OpenDocumentWithExtension("jar"), data -> {
+                          if(data != null) Tools.launchModInstaller(requireContext(), data);
+                      });
+
+              private final ActivityResultLauncher<String> mSkinPicker =
+                      registerForActivityResult(new ActivityResultContracts.GetContent(), (Uri uri) -> {
+                          if(uri != null && mSkinView != null && !mSkinView.importSkin(uri)) {
+                              Toast.makeText(requireContext(), "Ese archivo no es una skin de 64x64 o 64x32", Toast.LENGTH_LONG).show();
+                          }
+                      });
+
+              public MainMenuFragment() {
+                  super(R.layout.fragment_launcher);
+              }
+
+              @Override
+              public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+                  mcVersionSpinner spinner = view.findViewById(R.id.mc_version_spinner);
+                  mSkinView = view.findViewById(R.id.skin_view);
+
+                  click(view, R.id.play_button, () -> ExtraCore.setValue(ExtraConstants.LAUNCH_GAME, true));
+                  click(view, R.id.nav_settings, () -> Tools.swapFragment(requireActivity(),
+                          LauncherPreferenceFragment.class, LauncherActivity.SETTING_FRAGMENT_TAG, null));
+                  click(view, R.id.nav_versions, () -> Tools.swapFragment(requireActivity(),
+                          ProfileTypeSelectFragment.class, ProfileTypeSelectFragment.TAG, null));
+                  click(view, R.id.nav_controls, () -> startActivity(new Intent(requireContext(), CustomControlsActivity.class)));
+                  click(view, R.id.nav_mods, () -> openContent("mod"));
+                  click(view, R.id.nav_textures, () -> openContent("resourcepack"));
+                  click(view, R.id.nav_shaders, () -> openContent("shader"));
+                  click(view, R.id.nav_modpacks, () -> Tools.swapFragment(requireActivity(),
+                          SearchModFragment.class, SearchModFragment.TAG, null));
+                  click(view, R.id.nav_logs, () -> shareLog(requireContext()));
+                  click(view, R.id.nav_jar, () -> {
+                      if(ProgressLayout.ensureNoOngoingTasks(requireContext())) mModInstallerLauncher.launch(null);
+                  });
+                  click(view, R.id.nav_horizon, this::openHorizon);
+                  click(view, R.id.nav_boost, () -> ZkyBoost.ask(requireContext()));
+                  click(view, R.id.edit_profile_button, () -> spinner.openProfileEditor(requireActivity()));
+                  click(view, R.id.open_files_button, () -> openGameDirectory(requireContext()));
+                  click(view, R.id.skin_button, () -> mSkinPicker.launch("image/png"));
+              }
+
+              private static void click(View root, int id, Runnable action) {
+                  root.findViewById(id).setOnClickListener(v -> action.run());
+              }
+
+              private void openContent(String type) {
+                  Bundle args = new Bundle();
+                  args.putString(ZkyContentFragment.ARG_TYPE, type);
+                  Tools.swapFragment(requireActivity(), ZkyContentFragment.class, ZkyContentFragment.TAG, args);
+              }
+
+              private void openHorizon() {
+                  Intent intent = requireContext().getPackageManager().getLaunchIntentForPackage(HORIZON_PACKAGE);
+                  if(intent != null) {
+                      startActivity(intent);
+                  } else {
+                      Toast.makeText(requireContext(), "Instala Starling (Horizon para Android) y vuelve a tocar", Toast.LENGTH_LONG).show();
+                      Tools.openURL(requireActivity(), HORIZON_URL);
+                  }
+              }
+
+              private void openGameDirectory(Context context) {
+                  Instance instance = Instances.loadSelectedInstance();
+                  if(instance == null) {
+                      Toast.makeText(context, R.string.no_instance, Toast.LENGTH_LONG).show();
+                      return;
+                  }
+                  File gameDirectory = instance.getGameDirectory();
+                  if(FileUtils.ensureDirectorySilently(gameDirectory)) {
+                      openPath(context, gameDirectory, false);
+                  } else {
+                      Toast.makeText(context, R.string.gamedir_open_failed, Toast.LENGTH_LONG).show();
+                  }
+              }
+
+              @Override
+              public void onResume() {
+                  super.onResume();
+                  ExtraCore.setValue(ExtraConstants.REFRESH_ACCOUNT_SPINNER, true);
+              }
+          }
+          ZKY_EOF
+          cat > app_mojo/src/main/java/git/artdeell/mojo/fragments/ZkyContentFragment.java <<'ZKY_EOF'
+          package git.artdeell.mojo.fragments;
+
+          import android.content.Context;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.view.LayoutInflater;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+
+          import androidx.annotation.NonNull;
+          import androidx.annotation.Nullable;
+          import androidx.appcompat.app.AlertDialog;
+          import androidx.fragment.app.Fragment;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          import java.io.File;
+          import java.util.HashSet;
+
+          import git.artdeell.mojo.Tools;
+          import git.artdeell.mojo.ZkyModrinth;
+          import git.artdeell.mojo.instances.Instance;
+          import git.artdeell.mojo.instances.Instances;
+
+          /** Buscador e instalador de Modrinth: mods, texturas y shaders del perfil seleccionado. */
+          public class ZkyContentFragment extends Fragment {
+              public static final String TAG = "ZkyContentFragment";
+              public static final String ARG_TYPE = "type";
+              private String mType = "mod";
+              private String mLoader = "";
+              private File mTarget;
+              private EditText mQuery, mVersion;
+              private TextView mStatus;
+              private LinearLayout mResults;
+              private boolean mInstalling;
+
+              @Nullable
+              @Override
+              public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
+                  Context context = requireContext();
+                  if(getArguments() != null) mType = getArguments().getString(ARG_TYPE, "mod");
+
+                  LinearLayout root = new LinearLayout(context);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(Color.parseColor("#08080C"));
+                  root.setPadding(24, 16, 24, 16);
+
+                  mQuery = new EditText(context);
+                  mQuery.setHint("Buscar en Modrinth");
+                  mQuery.setSingleLine(true);
+                  mVersion = new EditText(context);
+                  mVersion.setHint("Versión de Minecraft");
+                  mVersion.setSingleLine(true);
+                  Button search = new Button(context);
+                  search.setText("Buscar");
+                  search.setOnClickListener(v -> search());
+
+                  LinearLayout bar = new LinearLayout(context);
+                  bar.addView(mQuery, new LinearLayout.LayoutParams(0, -2, 3));
+                  bar.addView(mVersion, new LinearLayout.LayoutParams(0, -2, 1));
+                  bar.addView(search, new LinearLayout.LayoutParams(-2, -2));
+
+                  mStatus = text(context, "", "#A78BFA");
+                  mResults = new LinearLayout(context);
+                  mResults.setOrientation(LinearLayout.VERTICAL);
+                  ScrollView scroll = new ScrollView(context);
+                  scroll.addView(mResults);
+
+                  root.addView(bar);
+                  root.addView(mStatus);
+                  root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+                  Instance instance = Instances.loadSelectedInstance();
+                  if(instance == null) {
+                      mStatus.setText("Primero selecciona un perfil");
+                      search.setEnabled(false);
+                      return root;
+                  }
+                  mLoader = ZkyModrinth.loader(instance.versionId);
+                  mVersion.setText(ZkyModrinth.gameVersion(instance.versionId));
+
+                  String folder = mType.equals("mod") ? "mods" : mType.equals("shader") ? "shaderpacks" : "resourcepacks";
+                  mTarget = new File(instance.getGameDirectory(), folder);
+
+                  if(mType.equals("mod") && mLoader.isEmpty()) {
+                      mStatus.setText("Este perfil no tiene Fabric, Forge, NeoForge ni Quilt. Crea uno en Versiones.");
+                      search.setEnabled(false);
+                  } else {
+                      search();
+                  }
+                  return root;
+              }
+
+              private static TextView text(Context context, String value, String color) {
+                  TextView view = new TextView(context);
+                  view.setText(value);
+                  view.setTextColor(Color.parseColor(color));
+                  view.setPadding(8, 6, 8, 6);
+                  return view;
+              }
+
+              private void search() {
+                  String version = mVersion.getText().toString().trim();
+                  if(version.isEmpty()) {
+                      mStatus.setText("Escribe la versión de Minecraft, por ejemplo 1.21.11");
+                      return;
+                  }
+                  String query = mQuery.getText().toString().trim();
+                  mStatus.setText("Buscando...");
+                  mResults.removeAllViews();
+                  new Thread(() -> {
+                      try {
+                          String facets = "[[\"project_type:" + mType + "\"],[\"versions:" + version + "\"]"
+                                  + (mType.equals("mod") ? ",[\"categories:" + mLoader + "\"]" : "") + "]";
+                          JSONArray hits = new JSONObject(ZkyModrinth.get(ZkyModrinth.API + "search?limit=30&query=" + ZkyModrinth.encode(query)
+                                  + "&facets=" + ZkyModrinth.encode(facets))).getJSONArray("hits");
+                          ui(() -> show(hits, version));
+                      } catch (Exception e) {
+                          ui(() -> mStatus.setText("Error al buscar: " + e.getMessage()));
+                      }
+                  }).start();
+              }
+
+              private void show(JSONArray hits, String version) {
+                  Context context = requireContext();
+                  mResults.removeAllViews();
+                  mStatus.setText(hits.length() == 0 ? "Sin resultados" : "Resultados de Modrinth para " + version);
+                  for(int i = 0; i < hits.length(); i++) {
+                      JSONObject hit = hits.optJSONObject(i);
+                      if(hit == null) continue;
+                      String id = hit.optString("project_id");
+                      String title = hit.optString("title");
+
+                      LinearLayout info = new LinearLayout(context);
+                      info.setOrientation(LinearLayout.VERTICAL);
+                      info.addView(text(context, title + "  ·  " + hit.optString("author"), "#FFFFFF"));
+                      info.addView(text(context, hit.optString("description"), "#A1A1AA"));
+
+                      Button install = new Button(context);
+                      install.setText("Instalar");
+                      install.setOnClickListener(v -> install(id, title, version));
+
+                      LinearLayout row = new LinearLayout(context);
+                      row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+                      row.addView(install, new LinearLayout.LayoutParams(-2, -2));
+                      mResults.addView(row);
+                  }
+              }
+
+              /** Primero muestra las dependencias y después instala. */
+              private void install(String projectId, String title, String version) {
+                  if(mInstalling) {
+                      mStatus.setText("Espera a que termine la descarga actual");
+                      return;
+                  }
+                  String loader = mType.equals("mod") ? mLoader : "";
+                  mStatus.setText("Revisando dependencias de " + title + "...");
+                  new Thread(() -> {
+                      try {
+                          String info = ZkyModrinth.describeDependencies(projectId, version, loader);
+                          ui(() -> new AlertDialog.Builder(requireContext())
+                                  .setTitle(title)
+                                  .setMessage(info)
+                                  .setNegativeButton("Cancelar", null)
+                                  .setPositiveButton("Instalar", (dialog, which) -> download(projectId, title, version, loader))
+                                  .show());
+                      } catch (Exception e) {
+                          ui(() -> mStatus.setText("No disponible: " + e.getMessage()));
+                      }
+                  }).start();
+              }
+
+              private void download(String projectId, String title, String version, String loader) {
+                  if(mInstalling) return;
+                  mInstalling = true;
+                  mStatus.setText("Descargando " + title + "...");
+                  File target = mTarget;
+                  new Thread(() -> {
+                      try {
+                          ZkyModrinth.install(projectId, version, loader, target, new HashSet<>());
+                          ui(() -> mStatus.setText(title + " instalado en este perfil"));
+                      } catch (Exception e) {
+                          ui(() -> mStatus.setText("No se pudo instalar " + title + ": " + e.getMessage()));
+                      } finally {
+                          mInstalling = false;
+                      }
+                  }).start();
+              }
+
+              private void ui(Runnable action) {
+                  Tools.runOnUiThread(() -> {
+                      if(isAdded()) action.run();
+                  });
+              }
+          }
+          ZKY_EOF
+          cat > app_mojo/src/main/java/git/artdeell/mojo/ZkySkinView.java <<'ZKY_EOF'
+          package git.artdeell.mojo;
+
+          import android.content.Context;
+          import android.graphics.Bitmap;
+          import android.graphics.BitmapFactory;
+          import android.graphics.Canvas;
+          import android.graphics.Paint;
+          import android.graphics.Rect;
+          import android.graphics.RectF;
+          import android.net.Uri;
+          import android.util.AttributeSet;
+          import android.view.View;
+
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+
+          /** Vista frontal de una skin real; todavía no es el visor 3D. */
+          public class ZkySkinView extends View {
+              private final Paint mPaint = new Paint();
+              private Bitmap mSkin;
+
+              public ZkySkinView(Context context, AttributeSet attrs) {
+                  super(context, attrs);
+                  mPaint.setFilterBitmap(false);
+                  mSkin = BitmapFactory.decodeFile(file().getAbsolutePath());
+              }
+
+              private File file() {
+                  return new File(getContext().getFilesDir(), "zky_skin.png");
+              }
+
+              public boolean importSkin(Uri uri) {
+                  try {
+                      BitmapFactory.Options options = new BitmapFactory.Options();
+                      options.inScaled = false;
+                      Bitmap bitmap;
+                      try(InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+                          bitmap = BitmapFactory.decodeStream(in, null, options);
+                      }
+                      if(bitmap == null || bitmap.getWidth() != 64 || (bitmap.getHeight() != 64 && bitmap.getHeight() != 32))
+                          return false;
+                      try(OutputStream out = new FileOutputStream(file())) {
+                          bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
+                      }
+                      mSkin = bitmap;
+                      invalidate();
+                      return true;
+                  } catch (Exception e) {
+                      return false;
+                  }
+              }
+
+              @Override
+              protected void onDraw(Canvas canvas) {
+                  super.onDraw(canvas);
+                  if(mSkin == null) return;
+                  float s = Math.min(getWidth() / 16f, getHeight() / 32f);
+                  canvas.translate((getWidth() - 16 * s) / 2, (getHeight() - 32 * s) / 2);
+                  boolean modern = mSkin.getHeight() == 64;
+                  part(canvas, s, 8, 8, 8, 8, 4, 0);
+                  part(canvas, s, 20, 20, 8, 12, 4, 8);
+                  part(canvas, s, 44, 20, 4, 12, 0, 8);
+                  part(canvas, s, modern ? 36 : 44, modern ? 52 : 20, 4, 12, 12, 8);
+                  part(canvas, s, 4, 20, 4, 12, 4, 20);
+                  part(canvas, s, modern ? 20 : 4, modern ? 52 : 20, 4, 12, 8, 20);
+                  if(modern) {
+                      part(canvas, s, 40, 8, 8, 8, 4, 0);
+                      part(canvas, s, 20, 36, 8, 12, 4, 8);
+                      part(canvas, s, 44, 36, 4, 12, 0, 8);
+                      part(canvas, s, 52, 52, 4, 12, 12, 8);
+                      part(canvas, s, 4, 36, 4, 12, 4, 20);
+                      part(canvas, s, 4, 52, 4, 12, 8, 20);
+                  }
+              }
+
+              private void part(Canvas canvas, float s, int u, int v, int w, int h, int x, int y) {
+                  canvas.drawBitmap(mSkin, new Rect(u, v, u + w, v + h),
+                          new RectF(x * s, y * s, (x + w) * s, (y + h) * s), mPaint);
+              }
+          }
+          ZKY_EOF
+          cat > app_mojo/src/main/java/git/artdeell/mojo/ZkyModrinth.java <<'ZKY_EOF'
+          package git.artdeell.mojo;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.io.IOException;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.net.URLEncoder;
+          import java.security.MessageDigest;
+          import java.util.Set;
+
+          /** Acceso a Modrinth: consulta, dependencias y descarga verificada. */
+          public final class ZkyModrinth {
+              public static final String API = "https://api.modrinth.com/v2/";
+
+              public static JSONObject latest(String project, String version, String loader) throws Exception {
+                  String url = API + "project/" + encode(project) + "/version?game_versions=" + encode("[\"" + version + "\"]");
+                  if(!loader.isEmpty()) url += "&loaders=" + encode("[\"" + loader + "\"]");
+                  JSONArray versions = new JSONArray(get(url));
+                  if(versions.length() == 0) throw new IOException(project + ": no hay archivo para " + version);
+                  return versions.getJSONObject(0);
+              }
+
+              /** Texto con las dependencias obligatorias, opcionales e incompatibles. */
+              public static String describeDependencies(String project, String version, String loader) throws Exception {
+                  JSONArray dependencies = latest(project, version, loader).optJSONArray("dependencies");
+                  StringBuilder required = new StringBuilder(), optional = new StringBuilder(), bad = new StringBuilder();
+                  for(int i = 0; dependencies != null && i < dependencies.length(); i++) {
+                      JSONObject dependency = dependencies.getJSONObject(i);
+                      if(dependency.isNull("project_id")) continue;
+                      String title = new JSONObject(get(API + "project/" + encode(dependency.getString("project_id")))).optString("title");
+                      String kind = dependency.optString("dependency_type");
+                      StringBuilder target = kind.equals("required") ? required : kind.equals("optional") ? optional
+                              : kind.equals("incompatible") ? bad : null;
+                      if(target != null) target.append("\n  • ").append(title);
+                  }
+                  String text = required.length() == 0 ? "No necesita otros mods." : "Necesita (se instalan solos):" + required;
+                  if(optional.length() > 0) text += "\n\nFunciona también con (opcional):" + optional;
+                  if(bad.length() > 0) text += "\n\nNo es compatible con:" + bad;
+                  return text;
+              }
+
+              /** Instala el proyecto y sus dependencias obligatorias en la carpeta indicada. */
+              public static void install(String project, String version, String loader, File folder, Set<String> done) throws Exception {
+                  if(!done.add(project)) return;
+                  JSONObject chosen = latest(project, version, loader);
+                  JSONArray files = chosen.getJSONArray("files");
+                  JSONObject file = files.getJSONObject(0);
+                  for(int i = 0; i < files.length(); i++) {
+                      if(files.getJSONObject(i).optBoolean("primary")) file = files.getJSONObject(i);
+                  }
+                  String name = file.getString("filename");
+                  download(file.getString("url"), folder, name, file.getJSONObject("hashes").getString("sha1"));
+                  remember(folder, chosen.getString("project_id"), name);
+
+                  JSONArray dependencies = chosen.optJSONArray("dependencies");
+                  if(dependencies == null || loader.isEmpty()) return;
+                  for(int i = 0; i < dependencies.length(); i++) {
+                      JSONObject dependency = dependencies.getJSONObject(i);
+                      if("required".equals(dependency.optString("dependency_type")) && !dependency.isNull("project_id")) {
+                          install(dependency.getString("project_id"), version, loader, folder, done);
+                      }
+                  }
+              }
+
+              /** Guarda qué archivo puso zKy por proyecto y borra la versión anterior. */
+              private static synchronized void remember(File folder, String project, String name) throws Exception {
+                  File record = new File(folder, ".zky.json");
+                  JSONObject data = new JSONObject();
+                  if(record.isFile()) {
+                      try(InputStream in = new FileInputStream(record)) {
+                          data = new JSONObject(read(in));
+                      }
+                  }
+                  String old = data.optString(project);
+                  if(!old.isEmpty() && !old.equals(name) && !old.contains("/")) new File(folder, old).delete();
+                  data.put(project, name);
+                  try(OutputStream out = new FileOutputStream(record)) {
+                      out.write(data.toString().getBytes("UTF-8"));
+                  }
+              }
+
+              private static void download(String url, File folder, String name, String sha1) throws Exception {
+                  if(!url.startsWith("https://") || name.contains("/") || name.contains("\\") || name.startsWith("."))
+                      throw new IOException("archivo no seguro");
+                  if(!folder.isDirectory() && !folder.mkdirs()) throw new IOException("no se pudo crear la carpeta");
+                  File part = new File(folder, name + ".part");
+                  MessageDigest digest = MessageDigest.getInstance("SHA-1");
+                  HttpURLConnection connection = open(url);
+                  try(InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+                      byte[] buffer = new byte[16384];
+                      int count;
+                      while((count = in.read(buffer)) != -1) {
+                          out.write(buffer, 0, count);
+                          digest.update(buffer, 0, count);
+                      }
+                  } finally {
+                      connection.disconnect();
+                  }
+                  StringBuilder hex = new StringBuilder();
+                  for(byte b : digest.digest()) hex.append(String.format("%02x", b & 0xff));
+                  if(!hex.toString().equalsIgnoreCase(sha1)) {
+                      part.delete();
+                      throw new IOException("la descarga llegó dañada");
+                  }
+                  if(!part.renameTo(new File(folder, name))) throw new IOException("no se pudo guardar");
+              }
+
+              private static HttpURLConnection open(String url) throws IOException {
+                  HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+                  connection.setRequestProperty("User-Agent", "zKyLauncher/0.3");
+                  connection.setConnectTimeout(15000);
+                  connection.setReadTimeout(30000);
+                  return connection;
+              }
+
+              private static String read(InputStream in) throws IOException {
+                  ByteArrayOutputStream out = new ByteArrayOutputStream();
+                  byte[] buffer = new byte[8192];
+                  int count;
+                  while((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                  return out.toString("UTF-8");
+              }
+
+              public static String get(String url) throws IOException {
+                  HttpURLConnection connection = open(url);
+                  try(InputStream in = connection.getInputStream()) {
+                      return read(in);
+                  } finally {
+                      connection.disconnect();
+                  }
+              }
+
+              public static String encode(String value) throws IOException {
+                  return URLEncoder.encode(value, "UTF-8");
+              }
+
+              /** Detecta el cargador a partir del nombre de la versión del perfil. */
+              public static String loader(String versionId) {
+                  String id = versionId == null ? "" : versionId.toLowerCase();
+                  if(id.contains("neoforge")) return "neoforge";
+                  if(id.contains("forge")) return "forge";
+                  if(id.contains("fabric")) return "fabric";
+                  if(id.contains("quilt")) return "quilt";
+                  return "";
+              }
+
+              public static String gameVersion(String versionId) {
+                  java.util.regex.Matcher matcher = java.util.regex.Pattern
+                          .compile("(?<![\\d.])(1\\.\\d+(\\.\\d+)?|2[5-9]\\.\\d+(\\.\\d+)?)(?![\\d.])")
+                          .matcher(versionId == null ? "" : versionId);
+                  return matcher.find() ? matcher.group() : "";
+              }
+          }
+          ZKY_EOF
+          cat > app_mojo/src/main/java/git/artdeell/mojo/ZkyBoost.java <<'ZKY_EOF'
+          package git.artdeell.mojo;
+
+          import android.content.Context;
+          import android.widget.Toast;
+
+          import androidx.appcompat.app.AlertDialog;
+
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.io.InputStreamReader;
+          import java.io.BufferedReader;
+          import java.io.OutputStream;
+          import java.util.HashSet;
+          import java.util.LinkedHashMap;
+          import java.util.Map;
+          import java.util.Set;
+
+          import git.artdeell.mojo.instances.Instance;
+          import git.artdeell.mojo.instances.Instances;
+          import git.artdeell.mojo.prefs.LauncherPreferences;
+
+          /** Ajustes de rendimiento para el perfil seleccionado. */
+          public final class ZkyBoost {
+              private static final String[] MODS = {"sodium", "lithium", "ferrite-core", "entityculling", "immediatelyfast"};
+              private static boolean sRunning;
+
+              public static void ask(Context context) {
+                  Instance instance = Instances.loadSelectedInstance();
+                  if(instance == null) {
+                      Toast.makeText(context, "Primero selecciona un perfil", Toast.LENGTH_LONG).show();
+                      return;
+                  }
+                  new AlertDialog.Builder(context)
+                          .setTitle("Optimizar este perfil")
+                          .setMessage("Baja la resolución al 70 %, reduce distancia, partículas y sombras de entidades. "
+                                  + "En perfiles Fabric instala además Sodium, Lithium, FerriteCore, Entity Culling e ImmediatelyFast.")
+                          .setNegativeButton("Cancelar", null)
+                          .setPositiveButton("Optimizar", (dialog, which) -> run(context.getApplicationContext(), instance))
+                          .show();
+              }
+
+              private static void run(Context context, Instance instance) {
+                  if(sRunning) return;
+                  sRunning = true;
+                  LauncherPreferences.DEFAULT_PREF.edit().putInt("resolutionRatio", 70).apply();
+                  LauncherPreferences.PREF_SCALE_FACTOR = 0.7f;
+                  File game = instance.getGameDirectory();
+                  String version = ZkyModrinth.gameVersion(instance.versionId);
+                  String loader = ZkyModrinth.loader(instance.versionId);
+                  Toast.makeText(context, "Optimizando...", Toast.LENGTH_SHORT).show();
+                  new Thread(() -> {
+                      StringBuilder report = new StringBuilder("Resolución al 70 %. ");
+                      try {
+                          report.append(tuneOptions(new File(game, "options.txt")));
+                          if(loader.equals("fabric") && !version.isEmpty()) {
+                              Set<String> done = new HashSet<>();
+                              int failed = 0;
+                              for(String mod : MODS) {
+                                  try {
+                                      ZkyModrinth.install(mod, version, loader, new File(game, "mods"), done);
+                                  } catch (Exception e) {
+                                      failed++;
+                                  }
+                              }
+                              report.append(failed == 0 ? " Mods de rendimiento instalados." : " Mods que no se pudieron instalar: " + failed + ".");
+                          } else {
+                              report.append(" Para los mods de rendimiento usa un perfil Fabric.");
+                          }
+                      } catch (Exception e) {
+                          report.append(" Error: ").append(e.getMessage());
+                      }
+                      sRunning = false;
+                      Tools.runOnUiThread(() -> Toast.makeText(context, report.toString(), Toast.LENGTH_LONG).show());
+                  }).start();
+              }
+
+              private static String tuneOptions(File file) throws Exception {
+                  if(!file.isFile()) return "Abre el juego una vez y vuelve a optimizar para ajustar sus gráficos.";
+                  Map<String, String> options = new LinkedHashMap<>();
+                  try(BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), "UTF-8"))) {
+                      String line;
+                      while((line = reader.readLine()) != null) {
+                          int split = line.indexOf(':');
+                          if(split > 0) options.put(line.substring(0, split), line.substring(split + 1));
+                      }
+                  }
+                  File backup = new File(file.getParentFile(), "options.txt.antes-de-zky");
+                  if(!backup.exists()) write(backup, options);
+                  options.put("renderDistance", "8");
+                  options.put("simulationDistance", "5");
+                  options.put("enableVsync", "false");
+                  options.put("maxFps", "120");
+                  options.put("particles", "2");
+                  options.put("entityShadows", "false");
+                  options.put("entityDistanceScaling", "0.75");
+                  options.put("biomeBlendRadius", "0");
+                  options.put("mipmapLevels", "0");
+                  write(file, options);
+                  return "Gráficos ajustados.";
+              }
+
+              private static void write(File file, Map<String, String> options) throws Exception {
+                  StringBuilder text = new StringBuilder();
+                  for(Map.Entry<String, String> entry : options.entrySet())
+                      text.append(entry.getKey()).append(':').append(entry.getValue()).append('\n');
+                  try(OutputStream out = new FileOutputStream(file)) {
+                      out.write(text.toString().getBytes("UTF-8"));
+                  }
+              }
+          }
+          ZKY_EOF
+          cat > app_mojo/src/main/java/git/artdeell/mojo/ExitActivity.java <<'ZKY_EOF'
+          package git.artdeell.mojo;
+
+          import static git.artdeell.mojo.Tools.shareLog;
+
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.util.Log;
+
+          import androidx.annotation.Keep;
+          import androidx.annotation.Nullable;
+          import androidx.appcompat.app.AlertDialog;
+          import androidx.appcompat.app.AppCompatActivity;
+
+          import java.io.File;
+          import java.io.RandomAccessFile;
+
+          @Keep
+          public class ExitActivity extends AppCompatActivity {
+
+              @Override
+              public void onCreate(@Nullable Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  Tools.initStorageConstants(this);
+                  int code = -1;
+                  Bundle extras = getIntent().getExtras();
+                  if(extras != null) code = extras.getInt("code", -1);
+
+                  new AlertDialog.Builder(this)
+                          .setTitle("Minecraft se cerró (código " + code + ")")
+                          .setMessage(diagnose())
+                          .setPositiveButton("Compartir registro", (dialog, which) -> shareLog(this))
+                          .setNegativeButton("Cerrar", null)
+                          .setOnDismissListener(dialog -> ExitActivity.this.finish())
+                          .show();
+              }
+
+              private static String diagnose() {
+                  String log;
+                  try(RandomAccessFile file = new RandomAccessFile(new File(Tools.DIR_GAME_HOME, "latestlog.txt"), "r")) {
+                      long start = Math.max(0, file.length() - 200000);
+                      file.seek(start);
+                      byte[] data = new byte[(int) (file.length() - start)];
+                      file.readFully(data);
+                      log = new String(data, "UTF-8");
+                  } catch (Exception e) {
+                      return "No se pudo leer el registro.";
+                  }
+                  if(log.contains("OutOfMemoryError"))
+                      return "Causa probable: faltó memoria. Sube la RAM en Ajustes o quita mods.";
+                  if(log.contains("Incompatible mods found") || log.contains("ModResolutionException"))
+                      return "Causa probable: hay mods incompatibles o falta una dependencia.\n\n" + excerpt(log, "Incompatible mods found");
+                  if(log.contains("UnsupportedClassVersionError"))
+                      return "Causa probable: la versión de Java es antigua para este juego o un mod.";
+                  if(log.contains("Mixin apply") && log.contains("failed"))
+                      return "Causa probable: un mod no es compatible con esta versión.\n\n" + excerpt(log, "Mixin apply");
+                  if(log.contains("GLFW error") || log.contains("OpenGL"))
+                      return "El registro menciona gráficos. Prueba otro renderizador en Ajustes.";
+                  return "No se reconoció la causa. Comparte el registro para revisarlo.";
+              }
+
+              private static String excerpt(String log, String key) {
+                  int at = log.lastIndexOf(key);
+                  if(at < 0) return "";
+                  return log.substring(at, Math.min(log.length(), at + 500));
+              }
+
+              @SuppressWarnings("unused") //used by native jre_launcher_new
+              public static void showExitMessage(Context ctx, int code, boolean isSignal) {
+                  if((!isSignal && code == 0)) {
+                      if(ctx != null) Tools.restartLauncherActivity(ctx);
+                      System.exit(0);
+                      return;
+                  }
+
+                  Object lock = new Object();
+                  Tools.runOnUiThread(()->{
+                      Intent i = new Intent(ctx,ExitActivity.class);
+                      i.putExtra("code",code);
+                      i.putExtra("isSignal", isSignal);
+                      i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      ctx.startActivity(i);
+                      synchronized (lock) {
+                          lock.notify();
+                      }
+                  });
+                  synchronized (lock) {
+                      try {
+                          lock.wait();
+                      } catch (InterruptedException e) {
+                          Log.e("ExitActivity", "Waiting on lock failed: "+e);
+                      }
+                  }
+                  System.exit(0);
+              }
+          }
+          ZKY_EOF
+          python3 - <<'PY'
+          import base64, pathlib, re
+          res = pathlib.Path("app_mojo/src/main/res")
+
+          def write(path, text):
+              (res / path).parent.mkdir(exist_ok=True)
+              (res / path).write_text(text, encoding="utf-8")
+
+          def shape(solid, stroke="#6D28D9", radius=10, size=""):
+              return ('<shape xmlns:android="http://schemas.android.com/apk/res/android">'
+                      f'<solid android:color="{solid}"/><stroke android:width="1dp" android:color="{stroke}"/>'
+                      f'<corners android:radius="{radius}dp"/>{size}</shape>')
+
+          HEAD = '<selector xmlns:android="http://schemas.android.com/apk/res/android">'
+          def inner(solid, stroke="#6D28D9", radius=10, size=""):
+              return shape(solid, stroke, radius, size).replace(' xmlns:android="http://schemas.android.com/apk/res/android"', "")
+
+          # Logo
+          logo = base64.b64decode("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")
+          (res / "drawable-nodpi").mkdir(exist_ok=True)
+          (res / "drawable-nodpi/zk_logo.webp").write_bytes(logo)
+          for p in res.glob("mipmap-*dpi/ic_launcher*.webp"):
+              p.write_bytes(logo)
+          for p in res.glob("drawable*/ic_mojo_full.*"):
+              p.unlink()
+          write("drawable/ic_mojo_full.xml", '<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/zk_logo" android:inset="0dp"/>')
+          write("drawable/zk_logo_fg.xml", '<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/zk_logo" android:inset="14%"/>')
+          icon = ('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">'
+                  '<background android:drawable="@drawable/zky_icon_bg"/><foreground android:drawable="@drawable/zk_logo_fg"/></adaptive-icon>')
+          for n in ("ic_launcher.xml", "ic_launcher_round.xml"):
+              write("mipmap-anydpi-v26/" + n, icon)
+
+          # Botones, interruptores y barras de todas las pantallas
+          write("drawable/mine_button_background.xml", HEAD
+                + f'<item android:state_pressed="true">{inner("#4C1D95")}</item>'
+                + f'<item android:state_enabled="false">{inner("#292936", "#292936")}</item>'
+                + f'<item>{inner("#6D28D9", "#8B5CF6")}</item></selector>')
+          write("drawable/button_flat.xml", HEAD
+                + f'<item android:state_pressed="true">{inner("#4C1D95")}</item><item>{inner("#171720")}</item></selector>')
+          write("drawable/button_flat_toggle_on.xml", shape("#6D28D9", "#8B5CF6"))
+          write("drawable/button_flat_toggle_off.xml", shape("#171720", "#292936"))
+          knob = '<size android:width="18dp" android:height="18dp"/>'
+          write("drawable/mineknob_on_unfiltered.xml", shape("#8B5CF6", "#FFFFFF", 9, knob))
+          write("drawable/mineknob_switch.xml", HEAD
+                + f'<item android:state_checked="true">{inner("#FFFFFF", "#8B5CF6", 9, knob)}</item>'
+                + f'<item>{inner("#A1A1AA", "#292936", 9, knob)}</item></selector>')
+          write("drawable/mineknob_track_mask_unfiltered.xml",
+                shape("#FFFFFF", "#FFFFFF", 9, '<size android:width="40dp" android:height="18dp"/>'))
+          write("drawable/menu_background.xml", shape("#171720", "#6D28D9", 12))
+
+          # Tema global: menus, ajustes, dialogos
+          styles = res / "values/styles.xml"
+          t = styles.read_text(encoding="utf-8")
+          old = '<item name="dialogCornerRadius">0dp</item>'
+          if old not in t:
+              raise SystemExit("No se encontro el tema")
+          extra = {"colorPrimary": "#6D28D9", "colorPrimaryDark": "#08080C", "colorAccent": "#8B5CF6",
+                   "colorControlActivated": "#8B5CF6", "colorControlHighlight": "#556D28D9", "colorButtonNormal": "#171720",
+                   "colorBackgroundFloating": "#171720", "android:colorBackground": "#101016"}
+          items = "".join(f'<item name="{k}">{v}</item>\n        ' for k, v in extra.items())
+          t = t.replace(old, items + '<item name="dialogCornerRadius">16dp</item>')
+          styles.write_text(t, encoding="utf-8")
+          PY
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("app_mojo/src/main/AndroidManifest.xml")
+          t = p.read_text(encoding="utf-8")
+          def sub(old, new):
+              global t
+              if old not in t:
+                  raise SystemExit("No se encontro " + old)
+              t = t.replace(old, new, 1)
+          sub('android:name=".LauncherActivity"', 'android:name=".LauncherActivity"\n            android:screenOrientation="sensorLandscape"')
+          sub('<application', '<queries><package android:name="io.github.juanluci.starling"/></queries>\n\n    <application')
+          p.write_text(t, encoding="utf-8")
+          PY
+
+
+      - name: Rediseno v0.4
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          m = pathlib.Path("app_mojo/src/main")
+          res, java = m / "res", m / "java"
+          A = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+          def write(p, t):
+              (res / p).parent.mkdir(exist_ok=True)
+              (res / p).write_text(t, encoding="utf-8")
+          def sub(p, old, new, count=1):
+              t = p.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit(f"No se encontro {old!r} en {p}")
+              p.write_text(t.replace(old, new, count), encoding="utf-8")
+          def shape(fill, r=16, ns=""):
+              return (f'<shape {ns}><solid android:color="{fill}"/><stroke android:width="1.5dp" '
+                      f'android:color="#8B5CF6"/><corners android:radius="{r}dp"/></shape>')
+          def selector(r):
+              return (f'<selector {A}><item android:state_pressed="true">{shape("#2E1065", r)}</item>'
+                      f'<item>{shape("#0B0B10", r)}</item></selector>')
+          write("drawable/zk_card.xml", selector(16))
+          write("drawable/zk_btn.xml", selector(22))
+          write("drawable/zk_box.xml", shape("#0B0B10", 18, A))
+          def scale(v):
+              return ''.join(f'<objectAnimator android:propertyName="{p}" android:valueTo="{v}" android:duration="90" android:valueType="floatType"/>' for p in ("scaleX", "scaleY"))
+          write("animator/zk_press.xml", f'<selector {A}><item android:state_pressed="true"><set>{scale(0.95)}</set></item><item><set>{scale(1)}</set></item></selector>')
+
+          press = "setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(getContext(), git.artdeell.mojo.R.animator.zk_press));"
+
+          # Botones (versiones, modpacks, dialogos)
+          b = java / "com/kdt/mcgui/MineButton.java"
+          sub(b, "R.drawable.mine_button_background", "R.drawable.zk_btn")
+          sub(b, "public void init() {", "public void init() {\n\t\tsetTextColor(0xFFFFFFFF);\n\t\tsetBackgroundTintList(null);\n\t\t" + press)
+
+          # Menu de cuentas: pequeno y redondeado
+          a = java / "com/kdt/mcgui/AccountSpinner.java"
+          t = a.read_text(encoding="utf-8")
+          t, n = re.subn(r"(void init\(\)\s*\{)", r"\1\n        setPopupBackgroundResource(git.artdeell.mojo.R.drawable.zk_box);\n        setDropDownWidth((int) (260 * getResources().getDisplayMetrics().density));", t)
+          if n != 1:
+              raise SystemExit("No se encontro init de cuentas")
+          a.write_text(t, encoding="utf-8")
+
+          # Selector de versiones instaladas
+          v = java / "com/kdt/mcgui/mcVersionSpinner.java"
+          sub(v, "new PopupWindow(mListView, MATCH_PARENT,", "new PopupWindow(mListView, (int) (340 * getResources().getDisplayMetrics().density),")
+          sub(v, "mPopupWindow.setElevation(5);", "mPopupWindow.setElevation(12);\n        mListView.setClipToOutline(true);")
+          sub(res / "layout/spinner_mc_version.xml", "@color/background_bottom_bar", "@drawable/zk_box")
+
+          # Buscador y tarjetas de modpacks
+          sub(java / "com/kdt/mcgui/MineEditText.java", 'setBackgroundColor(Color.parseColor("#131313"));',
+              "setBackgroundResource(git.artdeell.mojo.R.drawable.zk_box);\n\t\tsetTextColor(0xFFFFFFFF);")
+          sub(res / "layout/view_mod.xml", 'android:background="@drawable/background_line"',
+              'android:background="@drawable/zk_card"\n    android:stateListAnimator="@animator/zk_press"')
+
+          # Animacion en el menu principal
+          f = res / "layout/fragment_launcher.xml"
+          t = f.read_text(encoding="utf-8")
+          t = re.sub(r'(android:id="@\+id/nav_\w+")', r'\1 android:stateListAnimator="@animator/zk_press"', t)
+          f.write_text(t, encoding="utf-8")
+
+          # Ajustes: cada opcion como tarjeta
+          p = java / "git/artdeell/mojo/prefs/screens/LauncherPreferenceFragment.java"
+          code = """
+                  setDivider(null);
+                  getListView().addOnChildAttachStateChangeListener(new androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener() {
+                      @Override public void onChildViewAttachedToWindow(android.view.View row) {
+                          if (!row.isClickable()) return;
+                          row.setBackgroundResource(git.artdeell.mojo.R.drawable.zk_card);
+                          row.setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(row.getContext(), git.artdeell.mojo.R.animator.zk_press));
+                          android.view.ViewGroup.MarginLayoutParams lp = (android.view.ViewGroup.MarginLayoutParams) row.getLayoutParams();
+                          lp.setMargins(16, 8, 16, 8);
+                          row.setLayoutParams(lp);
+                      }
+                      @Override public void onChildViewDetachedFromWindow(android.view.View row) {}
+                  });
+          """
+          sub(p, "super.onViewCreated(view, savedInstanceState);", "super.onViewCreated(view, savedInstanceState);\n" + code)
+          print("Rediseno v0.4 aplicado")
+          PY
+
+      - name: Obtener renderizador LTW
+        uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          repo: MojoLauncher/LTW
+          workflow: android.yml
+          workflow_conclusion: success
+          name: output-aar
+          path: app_mojo/libs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.5'
+
+      - name: Compilar APK
+        run: |
+          gradle :app_mojo:assembleFullDebug
+          cp app_mojo/build/outputs/apk/full/debug/app_mojo-full-debug.apk zKy-Launcher.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zKy-Launcher
+          path: zKy-Launcher.apk
