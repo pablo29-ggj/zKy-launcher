@@ -1246,6 +1246,409 @@ jobs:
           print("v0.5 aplicado")
           PY
 
+      - name: Diseno v0.6
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          m = pathlib.Path("app_mojo/src/main")
+          res, pkg = m / "res", m / "java/git/artdeell/mojo"
+          A = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+          def sub(p, old, new):
+              t = p.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit(f"No se encontro {old!r} en {p}")
+              p.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          # Tarjetas con brillo y degradado
+          def card(a, b, glow):
+              return (f'<layer-list><item><shape><solid android:color="{glow}"/><corners android:radius="18dp"/></shape></item>'
+                      f'<item android:left="3dp" android:top="3dp" android:right="3dp" android:bottom="3dp"><shape>'
+                      f'<gradient android:angle="0" android:startColor="{a}" android:endColor="{b}"/>'
+                      f'<stroke android:width="1dp" android:color="#A78BFA"/><corners android:radius="15dp"/></shape></item></layer-list>')
+          sel = (f'<selector {A}><item android:state_pressed="true">{card("#4C1D95", "#2E1065", "#888B5CF6")}</item>'
+                 f'<item>{card("#22123F", "#0B0B12", "#388B5CF6")}</item></selector>')
+          for n in ("zk_card", "zk_btn", "zky_panel"):
+              (res / f"drawable/{n}.xml").write_text(sel, encoding="utf-8")
+          def halo(x, y, c):
+              return (f'<item><shape><gradient android:type="radial" android:centerX="{x}" android:centerY="{y}" '
+                      f'android:gradientRadius="360dp" android:startColor="{c}" android:endColor="#00000000"/></shape></item>')
+          (res / "drawable/zky_background.xml").write_text(f'<layer-list {A}><item><shape><solid android:color="#07070C"/></shape></item>'
+              + halo(0.1, 1.0, "#996D28D9") + halo(0.85, 0.1, "#554C1D95") + '</layer-list>', encoding="utf-8")
+
+          # Carpeta junto a Play, lejos de la cuenta
+          f = res / "layout/fragment_launcher.xml"
+          t = f.read_text(encoding="utf-8")
+          folder = re.search(r'<TextView android:id="@\+id/open_files_button".*?/>', t, re.S).group(0)
+          t = t.replace(folder, "")
+          play = re.search(r'<TextView android:id="@\+id/play_button".*?/>', t, re.S).group(0)
+          t = t.replace(play, play + folder.replace('android:text="Carpeta"', 'android:text="📁 Carpeta"'))
+          f.write_text(t, encoding="utf-8")
+          sub(pkg / "fragments/MainMenuFragment.java", "mSkinView = view.findViewById(R.id.skin_view);",
+              "mSkinView = view.findViewById(R.id.skin_view);\n        view.setAlpha(0f);\n        view.animate().alpha(1f).setDuration(250);")
+
+          # Cuenta como tarjeta
+          a = m / "java/com/kdt/mcgui/AccountSpinner.java"
+          sub(a, "setBackgroundColor(getResources().getColor(R.color.background_status_bar));",
+              "setBackgroundResource(git.artdeell.mojo.R.drawable.zk_card);")
+
+          # Modrinth y modpacks con el mismo estilo
+          c = pkg / "fragments/ZkyContentFragment.java"
+          sub(c, "mResults.addView(row);", """row.setBackgroundResource(git.artdeell.mojo.R.drawable.zk_card);
+                      row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                      row.setPadding(24, 16, 24, 16);
+                      install.setBackgroundResource(git.artdeell.mojo.R.drawable.zk_btn);
+                      install.setTextColor(0xFFFFFFFF);
+                      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                      lp.setMargins(0, 6, 0, 6);
+                      mResults.addView(row, lp);""")
+          s = res / "layout/fragment_mod_search.xml"
+          sub(s, "@drawable/background_overlay", "@android:color/transparent")
+          sub(s, "@drawable/background_line", "@drawable/zk_card")
+          v = res / "layout/view_mod.xml"
+          sub(v, 'android:paddingHorizontal="@dimen/_2sdp"', 'android:paddingHorizontal="12dp"')
+          sub(v, 'android:paddingVertical="@dimen/_2sdp"', 'android:paddingVertical="10dp"')
+
+          # Ajustes en mosaico de dos columnas
+          p = pkg / "prefs/screens/LauncherPreferenceFragment.java"
+          t = p.read_text(encoding="utf-8")
+          i = t.rindex("}")
+          p.write_text(t[:i] + """
+              @NonNull
+              @Override
+              public androidx.recyclerview.widget.RecyclerView.LayoutManager onCreateLayoutManager() {
+                  if (getClass() != LauncherPreferenceFragment.class) return super.onCreateLayoutManager();
+                  return new androidx.recyclerview.widget.GridLayoutManager(requireContext(), 2);
+              }
+          """ + t[i:], encoding="utf-8")
+
+          # Versiones en mosaico
+          def tile(i, text):
+              return (f'<com.kdt.mcgui.MineButton android:id="@+id/{i}" android:layout_width="0dp" android:layout_height="84dp" '
+                      f'android:layout_weight="1" android:layout_margin="4dp" android:textAllCaps="false" android:text="{text}"/>')
+          rows = [[("vanilla_profile", "🟩 Vanilla"), ("optifine_profile", "🔭 OptiFine"), ("modded_profile_modpack", "🗂 Modpack")],
+                  [("modded_profile_fabric", "🧵 Fabric"), ("modded_profile_quilt", "🧶 Quilt"), ("modded_profile_legacy_fabric", "📜 Legacy Fabric")],
+                  [("modded_profile_forge", "⚒ Forge"), ("modded_profile_neoforge", "🦊 NeoForge"), ("modded_profile_bta", "🕰 BTA")]]
+          body = "".join('<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">'
+                         + "".join(tile(*x) for x in r) + "</LinearLayout>" for r in rows)
+          (res / "layout/fragment_profile_type.xml").write_text(
+              f'<ScrollView {A} android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/zky_background">'
+              '<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">'
+              '<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:padding="6dp" android:text="Crea tu mundo" '
+              'android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" android:shadowColor="#8B5CF6" android:shadowRadius="16"/>'
+              + body + '</LinearLayout></ScrollView>', encoding="utf-8")
+
+          # Skin 3D que gira al arrastrar
+          k = pkg / "ZkySkinView.java"
+          t = k.read_text(encoding="utf-8")
+          i = t.rindex("@Override", 0, t.index("void onDraw"))
+          k.write_text(t[:i] + """
+              private float yaw = 0.5f, lastX;
+
+              @Override
+              public boolean onTouchEvent(android.view.MotionEvent e) {
+                  getParent().requestDisallowInterceptTouchEvent(true);
+                  if (e.getAction() == android.view.MotionEvent.ACTION_MOVE) {
+                      yaw += (e.getX() - lastX) * 0.012f;
+                      invalidate();
+                  }
+                  lastX = e.getX();
+                  return true;
+              }
+
+              // u, v, ancho, alto, fondo, x, y, inflado
+              @Override
+              protected void onDraw(Canvas canvas) {
+                  super.onDraw(canvas);
+                  if (mSkin == null) return;
+                  boolean modern = mSkin.getHeight() == 64;
+                  float[][] boxes = {
+                      {0,0,8,8,8,0,-12,0}, {16,16,8,12,4,0,-2,0}, {40,16,4,12,4,-6,-2,0},
+                      {modern?32:40,modern?48:16,4,12,4,6,-2,0}, {0,16,4,12,4,-2,10,0},
+                      {modern?16:0,modern?48:16,4,12,4,2,10,0}, {32,0,8,8,8,0,-12,.5f},
+                      {16,32,8,12,4,0,-2,.3f}, {40,32,4,12,4,-6,-2,.3f}, {48,48,4,12,4,6,-2,.3f},
+                      {0,32,4,12,4,-2,10,.3f}, {0,48,4,12,4,2,10,.3f}};
+                  java.util.ArrayList<float[]> faces = new java.util.ArrayList<>();
+                  float s = Math.min(getWidth() / 20f, getHeight() / 36f);
+                  float c = (float) Math.cos(yaw), n = (float) Math.sin(yaw);
+                  // Por cara: tres esquinas (arriba izq, arriba der, abajo izq)
+                  int[][] corners = {
+                      {-1,-1,1, 1,-1,1, -1,1,1}, {1,-1,-1, -1,-1,-1, 1,1,-1}, {-1,-1,-1, -1,-1,1, -1,1,-1},
+                      {1,-1,1, 1,-1,-1, 1,1,1}, {-1,-1,-1, 1,-1,-1, -1,-1,1}, {-1,1,1, 1,1,1, -1,1,-1}};
+                  for (int b = 0; b < (modern ? boxes.length : 7); b++) {
+                      float[] q = boxes[b];
+                      float u = q[0], v = q[1], w = q[2], h = q[3], d = q[4];
+                      float[][] uv = {{u+d,v+d,w,h}, {u+d+w+d,v+d,w,h}, {u,v+d,d,h}, {u+d+w,v+d,d,h}, {u+d,v,w,d}, {u+d+w,v,w,d}};
+                      for (int f = 0; f < 6; f++) {
+                          float[] o = new float[11];
+                          for (int j = 0; j < 3; j++) {
+                              float x = q[5] + corners[f][j*3] * (w/2 + q[7]);
+                              float y = q[6] + corners[f][j*3+1] * (h/2 + q[7]);
+                              float z = corners[f][j*3+2] * (d/2 + q[7]);
+                              float rx = x*c + z*n, rz = -x*n + z*c;
+                              o[j*2] = getWidth()/2f + rx*s;
+                              o[j*2+1] = getHeight()/2f + (y*0.98f + rz*0.18f)*s;
+                              if (j > 0) o[10] += rz*0.98f - y*0.18f;
+                          }
+                          if ((o[2]-o[0])*(o[5]-o[1]) - (o[3]-o[1])*(o[4]-o[0]) <= 0) continue;
+                          System.arraycopy(uv[f], 0, o, 6, 4);
+                          faces.add(o);
+                      }
+                  }
+                  java.util.Collections.sort(faces, (a, b) -> Float.compare(a[10], b[10]));
+                  android.graphics.Matrix matrix = new android.graphics.Matrix();
+                  for (float[] o : faces) {
+                      int u = (int) o[6], v = (int) o[7], w = (int) o[8], h = (int) o[9];
+                      matrix.setPolyToPoly(new float[]{0,0, w,0, 0,h}, 0, o, 0, 3);
+                      canvas.save();
+                      canvas.concat(matrix);
+                      canvas.drawBitmap(mSkin, new Rect(u, v, u+w, v+h), new Rect(0, 0, w, h), mPaint);
+                      canvas.restore();
+                  }
+              }
+          }
+          """, encoding="utf-8")
+          print("v0.6 aplicado")
+          PY
+
+      - name: Interfaz v0.7
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          m = pathlib.Path("app_mojo/src/main")
+          res, pkg = m / "res", m / "java/git/artdeell/mojo"
+          A = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+          def put(p, t):
+              p.parent.mkdir(parents=True, exist_ok=True)
+              p.write_text(t, encoding="utf-8")
+          def rx(p, pat, new, n=1):
+              t, k = re.subn(pat, new if callable(new) else (lambda x: new), p.read_text(encoding="utf-8"), count=n, flags=re.S)
+              if not k:
+                  raise SystemExit(f"No se encontro {pat} en {p}")
+              p.write_text(t, encoding="utf-8")
+          def sub(p, old, new):
+              rx(p, re.escape(old), new)
+
+          # Paletas: acento, fondo de tarjeta, brillo
+          pals = {"morado": ("#8B5CF6", "#C022123F", "#388B5CF6"), "azul": ("#3B82F6", "#C00F1F3F", "#383B82F6"),
+                  "rojo": ("#EF4444", "#C03F1217", "#38EF4444"), "verde": ("#22C55E", "#C00F3321", "#3822C55E")}
+          def items(c):
+              return "".join(f'<item name="{k}">{v}</item>' for k, v in zip(("zkAccent", "zkDeep", "zkGlow"), c))
+          put(res / "values/zk_theme.xml", '<resources>' + "".join(f'<attr name="{a}" format="color"/>' for a in ("zkAccent", "zkDeep", "zkGlow"))
+              + "".join(f'<style name="ZkPal_{n}">{items(c)}</style>' for n, c in pals.items())
+              + '<string-array name="zk_pal_n"><item>Morado</item><item>Azul</item><item>Rojo</item><item>Verde</item></string-array>'
+              + '<string-array name="zk_pal_v">' + "".join(f"<item>{n}</item>" for n in pals) + '</string-array>'
+              + '<string-array name="zk_lang_n"><item>Automático</item><item>Español</item><item>English</item><item>Português</item><item>Français</item></string-array>'
+              + '<string-array name="zk_lang_v"><item></item><item>es</item><item>en</item><item>pt</item><item>fr</item></string-array></resources>')
+          sub(res / "values/styles.xml", '<item name="buttonStyle">', items(pals["morado"]) + '\n        <item name="buttonStyle">')
+          def card(fill):
+              return ('<layer-list><item><shape><solid android:color="?attr/zkGlow"/><corners android:radius="18dp"/></shape></item>'
+                      '<item android:left="3dp" android:top="3dp" android:right="3dp" android:bottom="3dp"><shape>'
+                      f'<gradient android:startColor="{fill}" android:endColor="#990B0B12"/><stroke android:width="1dp" android:color="?attr/zkAccent"/>'
+                      '<corners android:radius="15dp"/></shape></item></layer-list>')
+          sel = f'<selector {A}><item android:state_pressed="true">{card("?attr/zkAccent")}</item><item>{card("?attr/zkDeep")}</item></selector>'
+          for n in ("zk_card", "zk_btn", "zky_panel", "zk_box", "zky_play"):
+              put(res / f"drawable/{n}.xml", sel)
+          sub(m / "java/com/kdt/mcgui/MineButton.java", "setBackground(ResourcesCompat.getDrawable(getResources(), R.drawable.zk_btn, null));",
+              "setBackgroundResource(R.drawable.zk_btn);")
+
+          # Fondo (imagen o video en bucle) y animacion de entrada
+          put(pkg / "ZkyUi.java", """package git.artdeell.mojo;
+
+          import android.app.Activity;
+          import android.graphics.*;
+          import android.media.MediaPlayer;
+          import android.preference.PreferenceManager;
+          import android.view.*;
+          import android.widget.*;
+          import java.io.File;
+
+          public class ZkyUi {
+              private static boolean shown;
+
+              public static void theme(Activity a) {
+                  String p = PreferenceManager.getDefaultSharedPreferences(a).getString("zk_pal", "morado");
+                  a.getTheme().applyStyle(p.equals("azul") ? R.style.ZkPal_azul : p.equals("rojo") ? R.style.ZkPal_rojo
+                          : p.equals("verde") ? R.style.ZkPal_verde : R.style.ZkPal_morado, true);
+              }
+
+              public static void attach(Activity a) {
+                  ViewGroup content = a.findViewById(android.R.id.content);
+                  FrameLayout back = new FrameLayout(a);
+                  back.setBackgroundColor(0xFF07070C);
+                  File image = new File(a.getFilesDir(), "zk_bg"), video = new File(a.getFilesDir(), "zk_bg_video");
+                  if (video.exists()) back.addView(video(a, video), new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+                  else if (image.exists()) {
+                      BitmapFactory.Options o = new BitmapFactory.Options();
+                      o.inJustDecodeBounds = true;
+                      BitmapFactory.decodeFile(image.getPath(), o);
+                      o.inSampleSize = Math.max(1, o.outWidth / a.getResources().getDisplayMetrics().widthPixels);
+                      o.inJustDecodeBounds = false;
+                      ImageView v = new ImageView(a);
+                      v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                      v.setImageBitmap(BitmapFactory.decodeFile(image.getPath(), o));
+                      back.addView(v, new FrameLayout.LayoutParams(-1, -1));
+                  }
+                  content.addView(back, 0, new ViewGroup.LayoutParams(-1, -1));
+
+                  if (shown || !PreferenceManager.getDefaultSharedPreferences(a).getBoolean("zk_anim", true)) return;
+                  shown = true;
+                  FrameLayout splash = new FrameLayout(a);
+                  splash.setBackgroundColor(0xFF07070C);
+                  ImageView logo = new ImageView(a);
+                  logo.setImageResource(R.drawable.zk_logo);
+                  int size = (int) (150 * a.getResources().getDisplayMetrics().density);
+                  splash.addView(logo, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+                  content.addView(splash, new ViewGroup.LayoutParams(-1, -1));
+                  logo.setScaleX(0.5f);
+                  logo.setScaleY(0.5f);
+                  logo.animate().scaleX(1.1f).scaleY(1.1f).rotationBy(360).setDuration(800);
+                  splash.animate().alpha(0f).setStartDelay(900).setDuration(350).withEndAction(() -> content.removeView(splash));
+              }
+
+              private static TextureView video(Activity a, File file) {
+                  TextureView view = new TextureView(a);
+                  view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+                      MediaPlayer player;
+                      public void onSurfaceTextureAvailable(SurfaceTexture t, int w, int h) {
+                          try {
+                              player = new MediaPlayer();
+                              player.setDataSource(file.getPath());
+                              player.setSurface(new Surface(t));
+                              player.setLooping(true);
+                              player.setVolume(0, 0);
+                              player.setOnVideoSizeChangedListener((mp, vw, vh) -> {
+                                  if (vw == 0 || vh == 0) return;
+                                  float scale = Math.max((float) w / vw, (float) h / vh);
+                                  Matrix matrix = new Matrix();
+                                  matrix.setScale(vw * scale / w, vh * scale / h, w / 2f, h / 2f);
+                                  view.setTransform(matrix);
+                              });
+                              player.setOnPreparedListener(MediaPlayer::start);
+                              player.prepareAsync();
+                          } catch (Exception e) {
+                              Toast.makeText(a, "No se pudo reproducir el video", Toast.LENGTH_LONG).show();
+                          }
+                      }
+                      public void onSurfaceTextureSizeChanged(SurfaceTexture t, int w, int h) {}
+                      public boolean onSurfaceTextureDestroyed(SurfaceTexture t) {
+                          if (player != null) player.release();
+                          player = null;
+                          return true;
+                      }
+                      public void onSurfaceTextureUpdated(SurfaceTexture t) {}
+                  });
+                  return view;
+              }
+          }
+          """)
+          a = pkg / "LauncherActivity.java"
+          sub(a, "setContentView(R.layout.activity_mojo_ui);", "ZkyUi.theme(this);\n        setContentView(R.layout.activity_mojo_ui);\n        ZkyUi.attach(this);")
+
+          # Dejar ver el fondo
+          f = res / "layout/fragment_launcher.xml"
+          sub(f, 'android:background="@drawable/zky_background"', 'android:background="@android:color/transparent"')
+          t = f.read_text(encoding="utf-8").replace("#101016", "#55101016")
+          t = t.replace('android:text="zKy Launcher"', 'android:visibility="invisible" android:text="zKy Launcher"').replace('android:text="Java Edition"', 'android:visibility="invisible" android:text="Java Edition"')
+          f.write_text(t, encoding="utf-8")
+          sub(pkg / "fragments/MainMenuFragment.java", 'getFilesDir(), "zk_bg")', 'getFilesDir(), "zk_unused")')
+          sub(pkg / "fragments/MainMenuFragment.java", "startActivity(new Intent(requireContext(), CustomControlsActivity.class))",
+              "Tools.swapFragment(requireActivity(), git.artdeell.mojo.prefs.screens.LauncherPreferenceControlFragment.class, \"zk_controls\", null)")
+
+          # Ajustes > Interfaz; controles pasan al menu
+          x = res / "xml/pref_main.xml"
+          rx(x, r'<Preference android:key="zk_bg"[^>]*/>', '<Preference android:key="zk_ui" android:title="Interfaz" android:summary="Fondo, colores, animación e idioma" android:fragment="git.artdeell.mojo.prefs.screens.ZkyUiPrefs"/>')
+          for key in ("control_screen_setting", "force_english"):
+              rx(x, r'<(?:Preference|SwitchPreferenceCompat)\s[^>]*?android:key="' + key + r'"[^>]*?/>', "")
+          put(res / "xml/pref_zk_ui.xml", f'<PreferenceScreen {A}>'
+              '<Preference android:key="zk_bg" android:title="Fondo" android:summary="Imagen o video corto en bucle"/>'
+              '<ListPreference android:key="zk_pal" android:title="Colores" android:entries="@array/zk_pal_n" android:entryValues="@array/zk_pal_v" android:defaultValue="morado"/>'
+              '<SwitchPreference android:key="zk_anim" android:title="Animación al abrir" android:defaultValue="true"/>'
+              '<ListPreference android:key="zk_lang" android:title="Idioma" android:entries="@array/zk_lang_n" android:entryValues="@array/zk_lang_v" android:defaultValue=""/>'
+              '</PreferenceScreen>')
+          put(pkg / "prefs/screens/ZkyUiPrefs.java", """package git.artdeell.mojo.prefs.screens;
+
+          public class ZkyUiPrefs extends LauncherPreferenceFragment {
+              @Override
+              public void onCreatePreferences(android.os.Bundle b, String key) {
+                  addPreferencesFromResource(git.artdeell.mojo.R.xml.pref_zk_ui);
+                  for (String k : new String[]{"zk_pal", "zk_lang"})
+                      findPreference(k).setOnPreferenceChangeListener((p, value) -> {
+                          getView().post(() -> requireActivity().recreate());
+                          return true;
+                      });
+              }
+          }
+          """)
+          c = next(p for p in (res / "xml").glob("*contr*.xml"))
+          t = c.read_text(encoding="utf-8")
+          i = t.index(">", t.index("PreferenceScreen")) + 1
+          c.write_text(t[:i] + '\n<Preference android:key="zk_edit" android:title="Editar botones y mapeo" android:summary="Coloca y configura los botones en pantalla"/>' + t[i:], encoding="utf-8")
+
+          p = pkg / "prefs/screens/LauncherPreferenceFragment.java"
+          sub(p, "view.setBackgroundColor(getResources().getColor(R.color.background_app));", "view.setBackgroundColor(0x33000000);")
+          rx(p, r'Preference custom = findPreference.*?return true;\s*\}\);', """Preference edit = findPreference("zk_edit");
+                  if (edit != null) edit.setOnPreferenceClickListener(pref -> {
+                      startActivity(new android.content.Intent(requireContext(), git.artdeell.mojo.CustomControlsActivity.class));
+                      return true;
+                  });
+                  Preference custom = findPreference("zk_bg");
+                  if (custom != null) custom.setOnPreferenceClickListener(pref -> {
+                      new android.app.AlertDialog.Builder(requireContext()).setTitle("Fondo (video: máximo 30 MB)")
+                          .setPositiveButton("Imagen", (d, w) -> zkPicker.launch("image/*"))
+                          .setNeutralButton("Video", (d, w) -> zkPicker.launch("video/*"))
+                          .setNegativeButton("Quitar", (d, w) -> {
+                              new java.io.File(requireContext().getFilesDir(), "zk_bg").delete();
+                              new java.io.File(requireContext().getFilesDir(), "zk_bg_video").delete();
+                              requireActivity().recreate();
+                          }).show();
+                      return true;
+                  });""")
+          rx(p, r'private final androidx\.activity\.result\.ActivityResultLauncher<String> zkPicker.*?\n\s*\}\);', """private final androidx.activity.result.ActivityResultLauncher<String> zkPicker = registerForActivityResult(
+                      new androidx.activity.result.contract.ActivityResultContracts.GetContent(), uri -> {
+                  if (uri == null) return;
+                  String type = requireContext().getContentResolver().getType(uri);
+                  boolean video = type != null && type.startsWith("video/");
+                  java.io.File dir = requireContext().getFilesDir(), tmp = new java.io.File(dir, "zk_tmp");
+                  try (java.io.InputStream in = requireContext().getContentResolver().openInputStream(uri);
+                       java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
+                      byte[] buf = new byte[8192];
+                      long total = 0;
+                      for (int n; (n = in.read(buf)) > 0; ) {
+                          if ((total += n) > 30_000_000) throw new java.io.IOException("Archivo de más de 30 MB");
+                          out.write(buf, 0, n);
+                      }
+                  } catch (java.io.IOException e) {
+                      tmp.delete();
+                      android.widget.Toast.makeText(requireContext(), e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+                      return;
+                  }
+                  new java.io.File(dir, "zk_bg").delete();
+                  new java.io.File(dir, "zk_bg_video").delete();
+                  tmp.renameTo(new java.io.File(dir, video ? "zk_bg_video" : "zk_bg"));
+                  requireActivity().recreate();
+              });""")
+
+          # Idioma elegido
+          l = pkg / "utils/LocaleUtils.java"
+          sub(l, "if(PREF_FORCE_ENGLISH){", """String zk = DEFAULT_PREF.getString("zk_lang", "");
+                  Locale chosen = zk.isEmpty() ? Locale.ENGLISH : new Locale(zk);
+                  if(PREF_FORCE_ENGLISH || !zk.isEmpty()){""")
+          t = l.read_text(encoding="utf-8")
+          i = t.index("Locale chosen")
+          j = t.index(";", i) + 1
+          l.write_text(t[:j] + t[j:].replace("Locale.ENGLISH", "chosen"), encoding="utf-8")
+
+          # Textos del menu en 4 idiomas
+          words = {"perfil": ("👤 Profile", "👤 Perfil", "👤 Perfil", "👤 Profil"), "ajustes": ("⚙ Settings", "⚙ Ajustes", "⚙ Ajustes", "⚙ Réglages"),
+                   "versiones": ("📦 Versions", "📦 Versiones", "📦 Versões", "📦 Versions"), "controles": ("🎮 Controls", "🎮 Controles", "🎮 Controles", "🎮 Commandes"),
+                   "texturas": ("🎨 Textures", "🎨 Texturas", "🎨 Texturas", "🎨 Textures"), "carpeta": ("📁 Folder", "📁 Carpeta", "📁 Pasta", "📁 Dossier")}
+          for idx, d in enumerate(("values", "values-es", "values-pt", "values-fr")):
+              put(res / d / "zk_strings.xml", "<resources>" + "".join(f'<string name="zk_{k}">{v[idx]}</string>' for k, v in words.items()) + "</resources>")
+          for k, v in words.items():
+              sub(f, f'android:text="{v[1]}"', f'android:text="@string/zk_{k}"')
+          print("v0.7 aplicado")
+          PY
+
       - name: Obtener renderizador LTW
         uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
