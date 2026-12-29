@@ -1649,6 +1649,84 @@ jobs:
           print("v0.7 aplicado")
           PY
 
+      - name: Arreglos v0.8
+        run: |
+          python3 - <<'PY'
+          import base64, pathlib, re
+          m = pathlib.Path("app_mojo/src/main")
+          res, java = m / "res", m / "java"
+          A = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+          def sub(p, old, new):
+              t = p.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit(f"No se encontro {old!r} en {p}")
+              p.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          # Iconos de cada cargador
+          (res / "drawable-nodpi").mkdir(exist_ok=True)
+          v = res / "layout/fragment_profile_type.xml"
+          keys = {"optifine": "🔭 OptiFine", "forge": "⚒ Forge", "neoforge": "🦊 NeoForge", "fabric": "🧵 Fabric"}
+          for name, data in {'optifine': 'UklGRmICAABXRUJQVlA4IFYCAACQEgCdASpgAGAAPk0gjEQioiEYdAAoBMSxAGXQhX+Gff0jw8by/PWXeQrUb9QE8AdF+P1XP1ld+khmqaKHy9vzc0XZIG6D3F0741pTOfut+SWAsKku/5MuD8wSaugBzpNqSnZu1cVEF77Ulox4NYZxgItncOOTB69UUTNIjuumF2dmQjMR6VTRPG5vXfWAd1UbqkbomCG1YIObA3OwAP7ys933cf/Ly7Fz/oSf+CSiyWCSPkADuEV8q1bDSOcRnF/8nTtV2ASpU1FhyM1el0NHUFRxmPxkmuKPzyQlM0XQfkadhFKlIKYAptwFbHX8jgz2x56gUU3aJ+RoDT2pXjVt6h6SxDu/t7MWzjdrNeRrrdtdH+dWrtxyakgmF1pguLzv4e4vp79/zQ+H3n47o2HZvXbYy5aY6UeOFWQhXcXy7Z0JIYVokGQKKOy47LmKUKZWFVNDxjZtnAid0St77HNLLuFpZZQwuTHfgBm29l/2+M/aWjdFp4PgMXrPF5f0+HfCJeug1X0hWTZ4tSP3m+uvm3Rw1ayPzXZc5uXpIcGds9OSeTu6KbdD8WSrHI4EWI5ahINUQHAhiWkloQZsDcO1YRE68xARAo3EFStTjAQglqbBN273031ci2ICUbm/51Rd5skg8jaGi2jaBeLzmQtRpbZwTASp8q2T0+zEEm9dNEMLcvWm0mcr+CfzCUhX2axu/FQ8CkFFFGUbE46/OxQVIqvVUH+mfW0RSgRY79kzVqJlwdnJ0qHLQvUwQFX9QFtZqiauHXwyJZr6ZAZe6IQHs1camAAA', 'forge': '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', 'neoforge': 'UklGRkQFAABXRUJQVlA4IDgFAABQGwCdASpgAGAAPk0ijEQioiGYe81oKATEsgBoguBfZ5Mdb/sPD4li6+8cnqc8wD9Hf1T/uXZT8wn8Q/1n7TdlD0AP6x1J3oV9LD+3f7qe0bdCfDXypBfzykbv+m8L5cJkviJxRnzXf8v0D5qaH7plSA8/qnjNohfnXZR20zLynWHgwhprD31R9bsOKay2cYp7W0dF1CH+yrn+X57XxRcF+XHwgN8TLISZR3X3ShiKNHnphdyfU36WLPZ+/dNsjuy3HNMGwaXswdzdmRaT5gc7eykX11DX//YFRdqRC80Iy/JaAAD++cg6KlteF44tebw9Vov/zDWY73Lsh6dRt/WiHtJh4nnVY2dHTpv5MdULa8Ee+k/ub+CdWmX6mgZUVAkzOeVhi0CHKSHp1NggwjH5GbX2KL3T3iC8pRZkiMnvc0omnJOfCPVCKb/aVAx25gYCDH7K1ZqtM236UgsscXeOGs61MOO79WYi0wdwjKsKJoscTv8lWMewOFrw1nXUrlTbRwG+fBRaGp2MrF49f0R9K5YruS93cK9ULzq4qo4GIPYhs7wBGWQG5j2xtX12DzBmBzkDffJWjD0x5WCqYpIPOzwgRir0y11n4PHhuQ++JnyUR7BARK7XjZY+KwyT//nIzDl356kMTzasB1MAlcmfNIZTjXP5DWmF9P5rMavvnyABqhBMQJepiJZ2D6FGaOLGO6zdIAEsF7sjpDAI/GCAty8KIoTaDOJk6fi6fhYplqi2YntZm0TvT5qqzjopMvNOwNdcb3CJkoH3ZNe2KdFmWlnKHbCF5zgk4JG8lEmQLwNyHHz0GyocMO3twCTMUr61sM2iGUKkmd8lUH1iZdE8fLhgpWIuJHFpwZTw9wksAhueLuTjCL1Ibu4WivAOJM+s5Okm2qQm7HgYKeMD1Yw5GadiRvm9pxlUVAD/G4HDQsSZRCTrUtKNM+9w519hr1fsC0m1UZQeXBjRo3/0SCReuLRPrAwbHD0tztqfTDe1x6cGNJwH/6/fQmyelSnuH7P6a78afAwM0rc1BdIfmHqmTCPjMcbS9WXOsayTdDo1Ht94l5rj7hncjiW5ILp4XWCF2+dspZG/99/ovfHYY7/z2Z37vRqGXGGcWrh9KXHEuVfyX5fd9I44hH8//01kB9dppTVCIPWJBPyk6IAm+/WCQlvm3X//9GqxzX4SV3iqEDvse7hYu/Jk3uyjwdUfpYrSCYKDjpkpofKzJLIZQTQ0rXjbajdulUM21NNY2RHKhlo2HtnfJmV/Tmcrz7x540XlFjemqCikh9vO6WVehGHPbuynFXKEYdfeWvy1x4BfStcAmePQugxV1QVFG0FfLvP3QjjJfbYZ1JQWCN5bH/SbjpHqmUhAu349KmcMbBvb9YRSiEMxC60fMUxa5eAf/pKWGKNsrd4gi9ttkwG3t7sdGf1CTtvmVzVJtHxRJV76B4hdawq8NpRhLrFvsN+LDSYo4xlWYQf8L59/vh4mh2s6IG/OCZqwjETAKQHl940eC2ShEBWX7GSC0sdEvzvm3Y/pv6FgodaEc3Lk3+1ed9uQvvW1TOFRZ1a7npln8LXQ9Bdh6ac3PMb526Xi3xIb1uOS8JujhOQfQRuXDeapevBfQhDmv6oHfFM/T25IjVBHYFqEC+NQpwXPafPRq/SvUPNMzlerM6t20nffQO+I9fB7t9A2hzYBk/6QneQiBduhCNQ3ZJ3tAQALpIl3NJre+1wnV0Wd4Rq583PIQgWTidAQoLnBdeWod3Y+Pb3y/SDb+LoMCOCgAAAA', 'fabric': 'UklGRtoDAABXRUJQVlA4IM4DAAAQFwCdASpgAGAAPk0gjkQioiGZWq1UKATEs4BnoNlrUr/DPt88rt7AfrTlEfxg/E35E+wDzv7lf4AatjBbi+/zPjD/MP0A+0Ds8f2v8uP6d8NNMfziEtC9yy9njuGqNk9UQncKLJhONhl7NtTXQFwWrmylAWLVh/t5ohIPmA7f/fdJ5RSL0/5i7NWIXOKcoJo7PBRJPPhExBycY3k4XFcTiI0CWAR1LAb0tVxg7dRTc1lqxzsJy0w/ZI9sp7WmxsQAAP79wIAloyDj3iTz+USifjjdzXnYIS629D50Ky29rEV9gMhAOIvjtf72d8GuSP//bK8XNev65gagKK019SQVoag5AAYfpH/93xpRje1btUSAOL91T9f6iwa2zgAtynUl+sfNd5/qRJNY0gxvbCegVU8kaKZ4KdwJ7LIb/BUfq+IDGkh+spEvmb+r1ffqXu8lEL7a6JS+Cm0zLBbvn/PF2wYBSBS+aBmFXXBps70djtCvHuwePzLQpX8219nka3WMUwxYsVEVfc1z+X8tSYZhQ3gXm99qZuCsZPUNZzhqPy/vofhWH/KCGxFVlZT4hpfm2wCL1reUTIEejtdoGEYCkntctxTvoaLnN5P7FMGh5HLksTmxiDL9gCmD1nqt2w1wDWCZ2fMk/Y+AFvkDrlv/i+BXEn18pGI2AdYyWB4XqL78ql9aJvfvx8LAV/iDpUpbw0X0mF3nVBeMkUMgdNFNwekMFbG0Yg38JSGJ7+7og9mjtnRTANhs94gNXq7Fm+2FirHTxQ+5z8DGmXMoNsSIf/93cGhuJ9TuZKvwDj0088lxDn/30KmX6scu+0HrQ1++Tij+5vlC+2eT0iOQ6GAXbqnAzb9kfzb/LJY+seVnG16NV+0Irx98f+7j5Xazwu6W8EViWuzyltiVseZEstcL4oo+GHH+qijhmECp4sdlXtcY3H+Vy3YAr25T/6v8dam7vLARzbNTcJYKx4c/Do8/xuWVgdwbkpr5DZpF/x44aIQsVaGGwyovXHJP+3nT6owpGyo/NCZyuKAJmiGYsVx7FBlHxmApRHqUzH+I4VRaI4zsTluy9VvJCvEP6njm7WoC/4KWsTgGEtEM32IVpc61Adbd2j9WLLOZscb2isffaIW96Xk/bRufZdvpI2xwKnG7iVxtm5touXEo1/lQ+oQJzm+PLpeKH9XLwj9S9JuFk3pUnHy6Q70FrN60CDgMM/kbZiBTKABD1j4z36IbFKGwycymz7doAKmCmR6lGbVOzKXYMApLN3PCJ5r8GNwkT/ioPRhFt7RvBzfl2cIAAA=='}.items():
+              (res / f"drawable-nodpi/zk_i_{name}.webp").write_bytes(base64.b64decode(data))
+              (res / f"drawable/zk_v_{name}.xml").write_text(f'<layer-list {A}><item android:width="42dp" android:height="42dp" android:drawable="@drawable/zk_i_{name}"/></layer-list>', encoding="utf-8")
+              sub(v, f'android:text="{keys[name]}"', f'android:drawableTop="@drawable/zk_v_{name}" android:paddingTop="8dp" android:text="{keys[name].split(" ", 1)[1]}"')
+
+          # Editar perfil junto a la version
+          f = res / "layout/fragment_launcher.xml"
+          t = f.read_text(encoding="utf-8")
+          t, n = re.subn(r'<TextView android:id="@\+id/edit_profile_button"[^>]*/>\s*', '', t)
+          spinner = re.search(r'<com\.kdt\.mcgui\.mcVersionSpinner[^>]*/>', t)
+          if n != 1 or not spinner:
+              raise SystemExit("No se encontro perfil o version")
+          line = ('<LinearLayout android:layout_width="wrap_content" android:layout_height="30dp">' + spinner.group(0).replace('="26dp"', '="30dp"')
+                  + '<TextView android:id="@+id/edit_profile_button" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginStart="6dp" '
+                  'android:paddingHorizontal="12dp" android:gravity="center" android:text="✏ Editar perfil" android:textSize="12sp" android:textColor="#FFFFFF" '
+                  'android:background="@drawable/zky_panel" android:stateListAnimator="@animator/zk_press"/></LinearLayout>')
+          f.write_text(t.replace(spinner.group(0), line), encoding="utf-8")
+
+          # La paleta cambia todo el launcher
+          purple = re.compile(r'#(?:55)?(?:8B5CF6|A78BFA|6D28D9|4C1D95)\b|@color/minebutton_color', re.I)
+          for x in res.glob("*/*.xml"):
+              d = x.parent.name
+              if d.startswith(("layout", "drawable", "color")) and not x.name.startswith("zky_icon"):
+                  t = x.read_text(encoding="utf-8")
+                  x.write_text(purple.sub("?attr/zkAccent", t), encoding="utf-8")
+          s = res / "values/styles.xml"
+          t = s.read_text(encoding="utf-8")
+          t = re.sub(r'(<item name="(?:colorPrimary|colorAccent|colorControlActivated)">)#[0-9A-Fa-f]+', r'\1?attr/zkAccent', t)
+          s.write_text(t, encoding="utf-8")
+          th = res / "values/zk_theme.xml"
+          t = th.read_text(encoding="utf-8").replace("<resources>", '<resources><attr name="zkHalo" format="color"/>', 1)
+          halos = {"morado": "#996D28D9", "azul": "#991D4ED8", "rojo": "#99B91C1C", "verde": "#9915803D"}
+          for name, c in halos.items():
+              t = t.replace(f'<style name="ZkPal_{name}">', f'<style name="ZkPal_{name}"><item name="zkHalo">{c}</item>')
+          th.write_text(t, encoding="utf-8")
+          sub(s, '<item name="zkAccent">', '<item name="zkHalo">#996D28D9</item><item name="zkAccent">')
+          b = res / "drawable/zky_background.xml"
+          b.write_text(b.read_text(encoding="utf-8").replace("#996D28D9", "?attr/zkHalo").replace("#554C1D95", "?attr/zkGlow"), encoding="utf-8")
+          sub(java / "git/artdeell/mojo/ZkyUi.java", "back.setBackgroundColor(0xFF07070C);", "back.setBackgroundResource(R.drawable.zky_background);")
+
+          # Colores que estaban fijos en Java
+          accent = "android.util.TypedValue zkv = new android.util.TypedValue();\n"
+          c = java / "git/artdeell/mojo/fragments/ZkyContentFragment.java"
+          sub(c, 'mStatus = text(context, "", "#A78BFA");',
+              accent + 'context.getTheme().resolveAttribute(git.artdeell.mojo.R.attr.zkAccent, zkv, true);\n        mStatus = text(context, "", String.format("#%08X", zkv.data));')
+          a = java / "com/kdt/mcgui/AccountSpinner.java"
+          t = a.read_text(encoding="utf-8").replace("getResources().getColor(R.color.minebutton_color)", "zkAccent()")
+          i = t.rindex("}")
+          a.write_text(t[:i] + """
+              private int zkAccent() {
+                  android.util.TypedValue v = new android.util.TypedValue();
+                  getContext().getTheme().resolveAttribute(git.artdeell.mojo.R.attr.zkAccent, v, true);
+                  return v.data;
+              }
+          """ + t[i:], encoding="utf-8")
+
+          # El telefono en horizontal usa esta copia: debe ir al final
+          (res / "layout-land/fragment_launcher.xml").write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+          print("v0.8 aplicado")
+          PY
+
       - name: Obtener renderizador LTW
         uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
