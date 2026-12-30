@@ -2639,6 +2639,50 @@ jobs:
           print("v0.14 aplicado")
           PY
 
+      - name: Optimizacion v0.15
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          m = pathlib.Path("app_mojo/src/main")
+          pkg = m / "java/git/artdeell/mojo"
+          def rx(p, pat, new):
+              t, n = re.subn(pat, new, p.read_text(encoding="utf-8"), count=1)
+              if not n:
+                  raise SystemExit(f"No se encontro {pat} en {p}")
+              p.write_text(t, encoding="utf-8")
+
+          # 1. No forzar escritura al almacenamiento en cada linea del registro (evita tirones)
+          rx(m / "jni/stdio_is.c", r'\n[ \t]*fdatasync\(latestlog_fd\);', '')
+
+          # 2. Pausas de memoria mas cortas en Java, sin pisar los argumentos del usuario
+          rx(pkg / "utils/jre/JavaRunner.java", r'( *List<String> additionalArguments = new ArrayList<>\(\);)',
+             r'''        boolean zkOwnGc = false;
+                  for(String uarg : userArguments) {
+                      if(uarg.matches("-XX:[+-]Use[A-Za-z0-9]*GC") || uarg.startsWith("-XX:MaxGCPauseMillis")) zkOwnGc = true;
+                  }
+                  if(!zkOwnGc) {
+                      userArguments.add("-XX:MaxGCPauseMillis=40");
+                      userArguments.add("-XX:+ExplicitGCInvokesConcurrent");
+                      userArguments.add("-XX:+PerfDisableSharedMem");
+                  }
+          \1''')
+
+          # 3. Pedir la mayor tasa de refresco de la pantalla (90, 120 Hz...) al jugar
+          rx(pkg / "game/GameActivity.java", r'( *// Set the sustained performance mode for available APIs)',
+             r'''        android.view.Display zkDisplay = getWindowManager().getDefaultDisplay();
+                  android.view.Display.Mode zkNow = zkDisplay.getMode(), zkBest = zkNow;
+                  for(android.view.Display.Mode mode : zkDisplay.getSupportedModes()) {
+                      if(mode.getPhysicalWidth() == zkNow.getPhysicalWidth() && mode.getPhysicalHeight() == zkNow.getPhysicalHeight()
+                              && mode.getRefreshRate() > zkBest.getRefreshRate()) zkBest = mode;
+                  }
+                  WindowManager.LayoutParams zkAttrs = getWindow().getAttributes();
+                  zkAttrs.preferredDisplayModeId = zkBest.getModeId();
+                  getWindow().setAttributes(zkAttrs);
+
+          \1''')
+          print("v0.15 aplicado")
+          PY
+
       - name: Obtener renderizador LTW
         uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
