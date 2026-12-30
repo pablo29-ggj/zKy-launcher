@@ -7,6 +7,9 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      actions: read
     steps:
       - name: Descargar la base (MojoLauncher, LGPLv3)
         uses: actions/checkout@v4
@@ -2009,6 +2012,631 @@ jobs:
           if "import android.view.View;" not in d.read_text(encoding="utf-8"):
               sub(d, "import ", "import android.view.View;\nimport ")
           print("v0.11 aplicado")
+          PY
+
+      - name: Grabadora v0.12
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          m = pathlib.Path("app_mojo/src/main")
+          res, pkg = m / "res", m / "java/git/artdeell/mojo"
+          def sub(p, old, new, count=1):
+              t = p.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit(f"No se encontro {old!r} en {p}")
+              p.write_text(t.replace(old, new, count), encoding="utf-8")
+
+          (pkg / "ZkyRecordActivity.java").write_text("""package git.artdeell.mojo;
+
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.PackageManager;
+          import android.media.projection.MediaProjectionManager;
+          import android.os.*;
+          import android.widget.*;
+
+          public class ZkyRecordActivity extends Activity {
+              private static final int[] QUALITY = {480, 720, 1080}, FPS = {25, 30, 60, 90, 120};
+              private SharedPreferences prefs;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  if (ZkyRecorderService.recording) {
+                      startService(new Intent(this, ZkyRecorderService.class).setAction("stop"));
+                      finish();
+                      return;
+                  }
+                  if (state != null) return;
+                  prefs = getSharedPreferences("zk_rec", MODE_PRIVATE);
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  box.setPadding(48, 16, 48, 0);
+                  Spinner quality = spinner(box, "Calidad", QUALITY, "p", prefs.getInt("q", 720));
+                  Spinner fps = spinner(box, "FPS", FPS, " FPS", prefs.getInt("fps", 30));
+                  CheckBox mic = new CheckBox(this);
+                  mic.setText("Grabar micrófono");
+                  mic.setChecked(prefs.getBoolean("mic", true));
+                  box.addView(mic);
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.addView(box);
+                  new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                          .setTitle("Grabadora zKy").setView(scroll)
+                          .setPositiveButton("Grabar", (d, w) -> {
+                              prefs.edit().putInt("q", QUALITY[quality.getSelectedItemPosition()])
+                                      .putInt("fps", FPS[fps.getSelectedItemPosition()])
+                                      .putBoolean("mic", mic.isChecked()).apply();
+                              if (mic.isChecked() && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                                  requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 1);
+                              else askScreen();
+                          })
+                          .setNegativeButton("Cancelar", (d, w) -> finish())
+                          .setOnCancelListener(d -> finish())
+                          .show();
+              }
+
+              private Spinner spinner(LinearLayout box, String title, int[] values, String unit, int selected) {
+                  TextView label = new TextView(this);
+                  label.setText(title);
+                  box.addView(label);
+                  String[] names = new String[values.length];
+                  int index = 0;
+                  for (int i = 0; i < values.length; i++) {
+                      names[i] = values[i] + unit;
+                      if (values[i] == selected) index = i;
+                  }
+                  Spinner s = new Spinner(this);
+                  s.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+                  s.setSelection(index);
+                  box.addView(s);
+                  return s;
+              }
+
+              private void askScreen() {
+                  MediaProjectionManager manager = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+                  startActivityForResult(manager.createScreenCaptureIntent(), 2);
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+                  if (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED) {
+                      prefs = getSharedPreferences("zk_rec", MODE_PRIVATE);
+                      prefs.edit().putBoolean("mic", false).apply();
+                      Toast.makeText(this, "Se grabará sin micrófono", Toast.LENGTH_LONG).show();
+                  }
+                  askScreen();
+              }
+
+              @Override
+              protected void onActivityResult(int code, int result, Intent data) {
+                  if (result == RESULT_OK && data != null) {
+                      Intent i = new Intent(this, ZkyRecorderService.class).putExtra("result", result).putExtra("data", data);
+                      if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+                      else startService(i);
+                  }
+                  finish();
+              }
+          }
+          """, encoding="utf-8")
+
+          (pkg / "ZkyRecorderService.java").write_text("""package git.artdeell.mojo;
+
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.ServiceInfo;
+          import android.hardware.display.*;
+          import android.media.MediaRecorder;
+          import android.media.projection.*;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.MediaStore;
+          import android.util.DisplayMetrics;
+          import android.view.WindowManager;
+          import android.widget.Toast;
+
+          public class ZkyRecorderService extends Service {
+              static boolean recording;
+              private MediaRecorder recorder;
+              private MediaProjection projection;
+              private VirtualDisplay display;
+              private ParcelFileDescriptor file;
+              private Uri uri;
+
+              @Override
+              public IBinder onBind(Intent i) { return null; }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int id) {
+                  if (intent == null || "stop".equals(intent.getAction())) {
+                      stopSelf();
+                      return START_NOT_STICKY;
+                  }
+                  if (recording) return START_NOT_STICKY;
+                  SharedPreferences p = getSharedPreferences("zk_rec", MODE_PRIVATE);
+                  boolean mic = p.getBoolean("mic", true)
+                          && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+                  try {
+                      showNotification(mic);
+                      start(intent, p.getInt("q", 720), p.getInt("fps", 30), mic);
+                      recording = true;
+                      Toast.makeText(this, "Grabando. Detén desde la notificación", Toast.LENGTH_LONG).show();
+                  } catch (Exception e) {
+                      Toast.makeText(this, "Tu teléfono no pudo grabar así. Prueba menos calidad o FPS", Toast.LENGTH_LONG).show();
+                      stopSelf();
+                  }
+                  return START_NOT_STICKY;
+              }
+
+              private void showNotification(boolean mic) {
+                  Notification.Builder b;
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      getSystemService(NotificationManager.class).createNotificationChannel(
+                              new NotificationChannel("zk_rec", "Grabadora", NotificationManager.IMPORTANCE_LOW));
+                      b = new Notification.Builder(this, "zk_rec");
+                  } else b = new Notification.Builder(this);
+                  PendingIntent stop = PendingIntent.getService(this, 0, new Intent(this, ZkyRecorderService.class).setAction("stop"),
+                          Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+                  Notification n = b.setSmallIcon(R.drawable.notif_icon).setContentTitle("zKy está grabando")
+                          .setContentText("Toca para detener").setContentIntent(stop).setOngoing(true).build();
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+                      if (mic && Build.VERSION.SDK_INT >= 30) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                      startForeground(77, n, type);
+                  } else startForeground(77, n);
+              }
+
+              private void start(Intent intent, int quality, int fps, boolean mic) throws Exception {
+                  DisplayMetrics dm = new DisplayMetrics();
+                  ((WindowManager) getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+                  int longSide = Math.max(dm.widthPixels, dm.heightPixels), shortSide = Math.min(dm.widthPixels, dm.heightPixels);
+                  int width = (quality * longSide / shortSide) & ~15, height = quality;
+
+                  String name = "zKy_" + System.currentTimeMillis() + ".mp4";
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      ContentValues v = new ContentValues();
+                      v.put(MediaStore.Video.Media.DISPLAY_NAME, name);
+                      v.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+                      v.put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/zKy");
+                      v.put(MediaStore.Video.Media.IS_PENDING, 1);
+                      uri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+                      file = getContentResolver().openFileDescriptor(uri, "w");
+                  } else {
+                      file = ParcelFileDescriptor.open(new java.io.File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), name),
+                              ParcelFileDescriptor.MODE_CREATE | ParcelFileDescriptor.MODE_READ_WRITE);
+                  }
+
+                  recorder = new MediaRecorder();
+                  if (mic) recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+                  recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE);
+                  recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+                  recorder.setOutputFile(file.getFileDescriptor());
+                  recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
+                  recorder.setVideoSize(width, height);
+                  recorder.setVideoFrameRate(fps);
+                  recorder.setVideoEncodingBitRate((int) Math.min(30_000_000L, (long) width * height * fps / 8));
+                  if (mic) {
+                      recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+                      recorder.setAudioSamplingRate(44100);
+                      recorder.setAudioEncodingBitRate(128000);
+                  }
+                  recorder.prepare();
+
+                  MediaProjectionManager manager = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+                  projection = manager.getMediaProjection(intent.getIntExtra("result", 0), (Intent) intent.getParcelableExtra("data"));
+                  projection.registerCallback(new MediaProjection.Callback() {
+                      @Override public void onStop() { stopSelf(); }
+                  }, new Handler(Looper.getMainLooper()));
+                  display = projection.createVirtualDisplay("zKy", width, height, dm.densityDpi,
+                          DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, recorder.getSurface(), null, null);
+                  recorder.start();
+              }
+
+              @Override
+              public void onDestroy() {
+                  boolean saved = false;
+                  if (recording) {
+                      try {
+                          recorder.stop();
+                          saved = true;
+                      } catch (RuntimeException ignored) {}
+                  }
+                  recording = false;
+                  if (display != null) display.release();
+                  if (recorder != null) recorder.release();
+                  if (projection != null) projection.stop();
+                  try {
+                      if (file != null) file.close();
+                  } catch (java.io.IOException ignored) {}
+                  if (uri != null) {
+                      if (saved) {
+                          ContentValues v = new ContentValues();
+                          v.put(MediaStore.Video.Media.IS_PENDING, 0);
+                          getContentResolver().update(uri, v, null, null);
+                      } else getContentResolver().delete(uri, null, null);
+                  }
+                  if (saved) Toast.makeText(this, "Video guardado", Toast.LENGTH_LONG).show();
+              }
+          }
+          """, encoding="utf-8")
+
+          man = m / "AndroidManifest.xml"
+          perms = "".join(f'<uses-permission android:name="android.permission.{p}"/>\n    ' for p in
+                          ("RECORD_AUDIO", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION", "FOREGROUND_SERVICE_MICROPHONE")
+                          if f'android.permission.{p}"' not in man.read_text(encoding="utf-8"))
+          sub(man, "<application", perms + "<application")
+          sub(man, "</application>", '<activity android:name="git.artdeell.mojo.ZkyRecordActivity" android:process=":rec" android:exported="false" '
+              'android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>\n        '
+              '<service android:name="git.artdeell.mojo.ZkyRecorderService" android:process=":rec" android:exported="false" '
+              'android:foregroundServiceType="mediaProjection|microphone"/>\n    </application>')
+
+          # Boton en Configuraciones rapidas y en el menu principal
+          sub(res / "layout/dialog_quick_setting.xml", '<com.kdt.mcgui.MineButton android:id="@+id/zk_ip"',
+              '<com.kdt.mcgui.MineButton android:id="@+id/zk_rec" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" '
+              'android:layout_margin="4dp" android:textAllCaps="false" android:text="⏺ Grabar"/><com.kdt.mcgui.MineButton android:id="@+id/zk_ip"')
+          sub(pkg / "prefs/QuickSettingSideDialog.java", "android.widget.Button fpsButton", """mDialogContent.findViewById(git.artdeell.mojo.R.id.zk_rec).setOnClickListener(v ->
+                          v.getContext().startActivity(new android.content.Intent(v.getContext(), git.artdeell.mojo.ZkyRecordActivity.class)));
+                  android.widget.Button fpsButton""")
+          for d in ("layout", "layout-land"):
+              sub(res / d / "fragment_launcher.xml", '<TextView android:id="@+id/nav_settings"',
+                  '<TextView android:id="@+id/nav_record" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center" '
+                  'android:paddingHorizontal="14dp" android:text="⏺ Grabar" android:textColor="#FFFFFF" android:textSize="13sp" android:stateListAnimator="@animator/zk_press"/>\n'
+                  '<TextView android:id="@+id/nav_settings"')
+          sub(pkg / "fragments/MainMenuFragment.java", "mSkinView = view.findViewById(R.id.skin_view);",
+              """mSkinView = view.findViewById(R.id.skin_view);
+                  view.findViewById(git.artdeell.mojo.R.id.nav_record).setOnClickListener(v ->
+                          startActivity(new Intent(requireContext(), git.artdeell.mojo.ZkyRecordActivity.class)));""")
+          print("v0.12 aplicado")
+          PY
+
+      - name: FPS e IP en pantalla v0.13
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          m = pathlib.Path("app_mojo/src/main")
+          res, pkg = m / "res", m / "java/git/artdeell/mojo"
+          def rx(p, pat, new, count=1):
+              t, n = re.subn(pat, lambda x: new, p.read_text(encoding="utf-8"), count=count, flags=re.S)
+              if not n:
+                  raise SystemExit(f"No se encontro {pat} en {p}")
+              p.write_text(t, encoding="utf-8")
+
+          # Medidor de FPS: anillo verde, amarillo o rojo
+          rx(pkg / "input/handleview/DrawerPullButton.java", r'@Override\s+protected void onDraw.*?(?=@Override\s+protected void onLayout)', """@Override
+              protected void onDraw(Canvas canvas) {
+                  float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) - 5;
+                  boolean show = PreferenceManager.getDefaultSharedPreferences(getContext()).getBoolean("zk_fps_on", false);
+                  android.util.TypedValue v = new android.util.TypedValue();
+                  getContext().getTheme().resolveAttribute(git.artdeell.mojo.R.attr.zkAccent, v, true);
+                  int fps = -1;
+                  java.io.File file = new java.io.File(getContext().getCacheDir(), "zk_fps");
+                  if (show && System.currentTimeMillis() - file.lastModified() < 3000) {
+                      try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader(file))) {
+                          fps = Integer.parseInt(in.readLine().trim());
+                      } catch (Exception ignored) {}
+                  }
+                  int color = !show || fps < 0 ? v.data : fps >= 60 ? 0xFF34D399 : fps >= 40 ? 0xFFFBBF24 : 0xFFF87171;
+                  paint.setShader(new RadialGradient(x, y - r / 2, r * 1.6f, 0xF0262640, 0xF007070C, Shader.TileMode.CLAMP));
+                  paint.setStyle(Paint.Style.FILL);
+                  canvas.drawCircle(x, y, r, paint);
+                  paint.setShader(null);
+                  paint.setStyle(Paint.Style.STROKE);
+                  paint.setColor(color);
+                  paint.setAlpha(60);
+                  paint.setStrokeWidth(9);
+                  canvas.drawCircle(x, y, r, paint);
+                  paint.setAlpha(255);
+                  paint.setStrokeWidth(5);
+                  paint.setStrokeCap(Paint.Cap.ROUND);
+                  float sweep = !show ? 360 : 270 * Math.max(0, Math.min(fps, 90)) / 90f;
+                  canvas.drawArc(x - r, y - r, x + r, y + r, 135, sweep, false, paint);
+                  paint.setStyle(Paint.Style.FILL);
+                  paint.setColor(Color.WHITE);
+                  paint.setTextAlign(Paint.Align.CENTER);
+                  paint.setFakeBoldText(true);
+                  if (!show) {
+                      paint.setTextSize(r * 1.3f);
+                      canvas.drawText("\\u2699\\uFE0E", x, y - (paint.ascent() + paint.descent()) / 2, paint);
+                      return;
+                  }
+                  paint.setTextSize(r * 0.82f);
+                  canvas.drawText(fps < 0 ? "--" : String.valueOf(fps), x, y + r * 0.18f, paint);
+                  paint.setColor(color);
+                  paint.setTextSize(r * 0.32f);
+                  canvas.drawText("FPS", x, y + r * 0.62f, paint);
+                  postInvalidateDelayed(1000);
+              }
+
+              """)
+
+          # IP del servidor en pantalla, movible
+          (pkg / "ZkyServerLabel.java").write_text("""package git.artdeell.mojo;
+
+          import android.content.*;
+          import android.graphics.*;
+          import android.os.ParcelFileDescriptor;
+          import android.preference.PreferenceManager;
+          import android.system.Os;
+          import android.util.AttributeSet;
+          import android.view.MotionEvent;
+          import android.widget.TextView;
+          import java.io.*;
+          import java.net.InetSocketAddress;
+
+          public class ZkyServerLabel extends TextView {
+              private long offset;
+              private String server;
+              private float dx, dy;
+              private boolean running;
+
+              public ZkyServerLabel(Context c, AttributeSet a) { super(c, a); }
+
+              @Override
+              protected void onAttachedToWindow() {
+                  super.onAttachedToWindow();
+                  SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(getContext());
+                  setTranslationX(p.getFloat("zk_ip_x", 20));
+                  setTranslationY(p.getFloat("zk_ip_y", 120));
+                  setAlpha(0);
+                  running = true;
+                  new Thread(() -> {
+                      while (running) {
+                          boolean on = p.getBoolean("zk_ip_on", false);
+                          if (on) readLog();
+                          String text = on && server != null && connected() ? server : null;
+                          post(() -> {
+                              if (text != null) setText("\\uD83C\\uDF10 " + text);
+                              setAlpha(text != null ? 1 : 0);
+                          });
+                          try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+                      }
+                  }).start();
+              }
+
+              @Override
+              protected void onDetachedFromWindow() {
+                  running = false;
+                  super.onDetachedFromWindow();
+              }
+
+              private void readLog() {
+                  try (RandomAccessFile f = new RandomAccessFile(new File(Tools.DIR_GAME_HOME, "latestlog.txt"), "r")) {
+                      if (f.length() < offset) { offset = 0; server = null; }
+                      f.seek(offset);
+                      for (String line; (line = f.readLine()) != null; ) {
+                          int at = line.indexOf("Connecting to ");
+                          if (at >= 0) server = line.substring(at + 14).trim().replace(", 25565", "").replace(", ", ":");
+                          if (line.contains("Starting integrated minecraft server")) server = null;
+                      }
+                      offset = f.getFilePointer();
+                  } catch (IOException ignored) {}
+              }
+
+              // Hay una conexion abierta con un servidor (no web ni local)
+              private boolean connected() {
+                  String[] fds = new File("/proc/self/fd").list();
+                  if (fds == null) return false;
+                  for (String fd : fds) {
+                      try {
+                          if (!Os.readlink("/proc/self/fd/" + fd).startsWith("socket:")) continue;
+                          try (ParcelFileDescriptor s = ParcelFileDescriptor.fromFd(Integer.parseInt(fd))) {
+                              InetSocketAddress peer = (InetSocketAddress) Os.getpeername(s.getFileDescriptor());
+                              int port = peer.getPort();
+                              if (port != 80 && port != 443 && port != 53 && port != 0 && !peer.getAddress().isLoopbackAddress()) return true;
+                          }
+                      } catch (Exception ignored) {}
+                  }
+                  return false;
+              }
+
+              @Override
+              public boolean onTouchEvent(MotionEvent e) {
+                  if (getAlpha() == 0) return false;
+                  if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                      dx = getTranslationX() - e.getRawX();
+                      dy = getTranslationY() - e.getRawY();
+                  } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                      android.view.View parent = (android.view.View) getParent();
+                      setTranslationX(Math.max(0, Math.min(e.getRawX() + dx, parent.getWidth() - getWidth())));
+                      setTranslationY(Math.max(0, Math.min(e.getRawY() + dy, parent.getHeight() - getHeight())));
+                  } else if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                      PreferenceManager.getDefaultSharedPreferences(getContext()).edit()
+                              .putFloat("zk_ip_x", getTranslationX()).putFloat("zk_ip_y", getTranslationY()).apply();
+                  }
+                  return true;
+              }
+          }
+          """, encoding="utf-8")
+          rx(res / "layout/activity_basemain.xml", r'<git\.artdeell\.mojo\.input\.handleview\.DrawerPullButton',
+             '<git.artdeell.mojo.ZkyServerLabel android:layout_width="wrap_content" android:layout_height="wrap_content" android:elevation="9dp" '
+             'android:paddingHorizontal="12dp" android:paddingVertical="6dp" android:textColor="#FFFFFF" android:textSize="13sp" android:textStyle="bold" '
+             'android:background="@drawable/zk_box"/>\n\t\t\t<git.artdeell.mojo.input.handleview.DrawerPullButton')
+
+          d = pkg / "prefs/QuickSettingSideDialog.java"
+          rx(d, r'FPS en tuerca: Sí', "FPS visible: ON", 0)
+          rx(d, r'FPS en tuerca: No', "FPS visible: OFF", 0)
+          rx(d, r'mDialogContent\.findViewById\(git\.artdeell\.mojo\.R\.id\.zk_ip\).*?\}\)\.start\(\);\s*\}\);', """android.widget.Button ipButton = mDialogContent.findViewById(git.artdeell.mojo.R.id.zk_ip);
+                  ipButton.setText(LauncherPreferences.DEFAULT_PREF.getBoolean("zk_ip_on", false) ? "🌐 IP visible: ON" : "🌐 IP visible: OFF");
+                  ipButton.setOnClickListener(v -> {
+                      boolean on = !LauncherPreferences.DEFAULT_PREF.getBoolean("zk_ip_on", false);
+                      LauncherPreferences.DEFAULT_PREF.edit().putBoolean("zk_ip_on", on).apply();
+                      ipButton.setText(on ? "🌐 IP visible: ON" : "🌐 IP visible: OFF");
+                      if (on) android.widget.Toast.makeText(v.getContext(), "Aparece dentro de un servidor. Arrástrala donde quieras", android.widget.Toast.LENGTH_LONG).show();
+                  });""")
+          q = res / "layout/dialog_quick_setting.xml"
+          rx(q, r'android:textAllCaps="false"', 'android:textAllCaps="false" android:textSize="12sp"', 0)
+          rx(q, r'📈 FPS en la tuerca', "📈 FPS visible")
+          rx(q, r'🌐 IP del servidor', "🌐 IP visible")
+          print("v0.13 aplicado")
+          PY
+
+      - name: Actividad de Discord v0.14
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 1. Kit de Discord desde el release en borrador (no se publica)
+          SDK=/tmp/discordsdk
+          mkdir -p $SDK/zip $SDK/aar app_mojo/libs
+          gh release download discord-sdk --repo "$GITHUB_REPOSITORY" --pattern 'DiscordSocialSdk-*.zip' --dir $SDK
+          unzip -q $SDK/DiscordSocialSdk-*.zip -d $SDK/zip
+          AAR=$(find $SDK/zip -name '*.aar' -path '*release*' | head -n1)
+          [ -n "$AAR" ] || AAR=$(find $SDK/zip -name '*.aar' | head -n1)
+          HDR=$(find $SDK/zip -name discordpp.h | head -n1)
+          if [ -z "$AAR" ] || [ -z "$HDR" ]; then
+            echo "El kit no trae lo esperado. Contenido:"; find $SDK/zip -maxdepth 4; exit 1
+          fi
+          cp "$AAR" app_mojo/libs/discord_partner_sdk.aar
+          unzip -q "$AAR" -d $SDK/aar
+
+          # 2. Puente nativo entre Java y el SDK
+          cat > $SDK/zkdiscord.cpp <<'CPP'
+          #define DISCORDPP_IMPLEMENTATION
+          #include "discordpp.h"
+          #include <jni.h>
+          #include <memory>
+          #include <string>
+
+          static std::shared_ptr<discordpp::Client> client;
+          static int status = 0; // 0 esperando, 1 aceptada, 2 rechazada
+
+          extern "C" JNIEXPORT void JNICALL
+          Java_git_artdeell_mojo_ZkyDiscord_nativeShow(JNIEnv* env, jclass, jstring version) {
+              if (!client) {
+                  client = std::make_shared<discordpp::Client>();
+                  client->SetApplicationId(1587662389828915202ULL);
+              }
+              const char* chars = env->GetStringUTFChars(version, nullptr);
+              std::string state = chars;
+              env->ReleaseStringUTFChars(version, chars);
+
+              discordpp::Activity activity;
+              activity.SetType(discordpp::ActivityTypes::Playing);
+              activity.SetDetails("Minecraft Java");
+              activity.SetState(state);
+              status = 0;
+              client->UpdateRichPresence(activity, [](const discordpp::ClientResult &result) {
+                  status = result.Successful() ? 1 : 2;
+              });
+          }
+
+          extern "C" JNIEXPORT void JNICALL
+          Java_git_artdeell_mojo_ZkyDiscord_nativeClear(JNIEnv*, jclass) {
+              if (client) client->ClearRichPresence();
+          }
+
+          extern "C" JNIEXPORT jint JNICALL
+          Java_git_artdeell_mojo_ZkyDiscord_nativeTick(JNIEnv*, jclass) {
+              discordpp::RunCallbacks();
+              return status;
+          }
+          CPP
+
+          NDK=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+          built=0
+          for pair in arm64-v8a:aarch64-linux-android24 armeabi-v7a:armv7a-linux-androideabi24; do
+            abi=${pair%%:*}; target=${pair##*:}
+            lib=$(find $SDK/aar -name libdiscord_partner_sdk.so -path "*$abi*" | head -n1)
+            [ -n "$lib" ] || continue
+            mkdir -p app_mojo/src/main/jniLibs/$abi
+            $BIN/$target-clang++ -std=c++17 -O2 -shared -fPIC -static-libstdc++ -Wl,-z,max-page-size=16384 \
+              -I"$(dirname "$HDR")" $SDK/zkdiscord.cpp "$lib" -llog -o app_mojo/src/main/jniLibs/$abi/libzkdiscord.so
+            built=1
+          done
+          if [ $built = 0 ]; then echo "No hay libreria ARM en el kit:"; find $SDK/aar; exit 1; fi
+
+          # 3. Parte Java y ajustes del proyecto
+          python3 - <<'PY'
+          import pathlib, re
+          m = pathlib.Path("app_mojo/src/main")
+          res, pkg = m / "res", m / "java/git/artdeell/mojo"
+          def rx(p, pat, new):
+              t, n = re.subn(pat, new, p.read_text(encoding="utf-8"), count=1)
+              if not n:
+                  raise SystemExit(f"No se encontro {pat} en {p}")
+              p.write_text(t, encoding="utf-8")
+
+          (pkg / "ZkyDiscord.java").write_text("""package git.artdeell.mojo;
+
+          import android.app.Activity;
+          import android.content.SharedPreferences;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.preference.PreferenceManager;
+          import android.widget.Toast;
+
+          public class ZkyDiscord {
+              private static native void nativeShow(String version);
+              private static native void nativeClear();
+              private static native int nativeTick();
+
+              public static void start(Activity activity, String version) {
+                  if (version == null) return;
+                  try {
+                      System.loadLibrary("discord_partner_sdk");
+                      System.loadLibrary("zkdiscord");
+                      com.discord.socialsdk.DiscordSocialSdkInit.setEngineActivity(activity);
+                  } catch (Throwable e) {
+                      android.util.Log.w("zKy", "Discord no disponible", e);
+                      return;
+                  }
+                  SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(activity);
+                  Handler handler = new Handler(Looper.getMainLooper());
+                  handler.post(new Runnable() {
+                      private boolean shown, told;
+                      private int wait;
+
+                      @Override
+                      public void run() {
+                          boolean on = prefs.getBoolean("zk_discord_on", true);
+                          int status = nativeTick();
+                          if (on && (!shown || (status == 2 && ++wait >= 60))) {
+                              nativeShow(version);
+                              shown = true;
+                              wait = 0;
+                          } else if (!on && shown) {
+                              nativeClear();
+                              shown = false;
+                              told = false;
+                          } else if (on && status != 0 && !told) {
+                              told = true;
+                              Toast.makeText(activity, status == 1 ? "Discord: actividad enviada"
+                                      : "Discord no respondió. Abre Discord e inicia sesión", Toast.LENGTH_LONG).show();
+                          }
+                          handler.postDelayed(this, 500);
+                      }
+                  });
+              }
+          }
+          """, encoding="utf-8")
+
+          rx(pkg / "game/GameActivity.java", r'(String version = extras\.getString\(INTENT_LAUNCH_VERSION\);)',
+             r'\1\n            git.artdeell.mojo.ZkyDiscord.start(this, version);')
+
+          rx(res / "layout/dialog_quick_setting.xml", r'(android:id="@\+id/zk_ip"[^>]*/>\s*</LinearLayout>)',
+             r'\1<com.kdt.mcgui.MineButton android:id="@+id/zk_discord" android:layout_width="match_parent" android:layout_height="48dp" '
+             r'android:layout_margin="4dp" android:textAllCaps="false" android:textSize="12sp" android:text="Actividad de Discord"/>')
+
+          rx(pkg / "prefs/QuickSettingSideDialog.java", r'(android\.widget\.Button fpsButton)',
+             r'''android.widget.Button discordButton = mDialogContent.findViewById(git.artdeell.mojo.R.id.zk_discord);
+                  discordButton.setText(LauncherPreferences.DEFAULT_PREF.getBoolean("zk_discord_on", true) ? "🎮 Discord: visible" : "🎮 Discord: oculto");
+                  discordButton.setOnClickListener(v -> {
+                      boolean on = !LauncherPreferences.DEFAULT_PREF.getBoolean("zk_discord_on", true);
+                      LauncherPreferences.DEFAULT_PREF.edit().putBoolean("zk_discord_on", on).apply();
+                      discordButton.setText(on ? "🎮 Discord: visible" : "🎮 Discord: oculto");
+                  });
+                  \1''')
+
+          man = m / "AndroidManifest.xml"
+          rm = "".join(f'<uses-permission android:name="android.permission.{p}" tools:node="remove"/>\n    ' for p in
+                       ("BLUETOOTH", "BLUETOOTH_CONNECT", "MODIFY_AUDIO_SETTINGS", "FOREGROUND_SERVICE_MEDIA_PLAYBACK"))
+          rx(man, r'<application', rm + '<application')
+          rx(man, r'<queries>', '<queries><package android:name="com.discord"/>')
+
+          g = pathlib.Path("app_mojo/build.gradle")
+          rx(g, r'minSdkVersion 21', 'minSdkVersion 24')
+          rx(g, r"pickFirst '\*\*/libbytehook\.so'", "pickFirst '**/libbytehook.so'\n            pickFirst '**/libc++_shared.so'")
+          rx(g, r'dependencies \{\n    implementation', "dependencies {\n    implementation 'androidx.browser:browser:1.8.0'\n    implementation")
+          print("v0.14 aplicado")
           PY
 
       - name: Obtener renderizador LTW
