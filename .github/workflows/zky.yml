@@ -1928,6 +1928,89 @@ jobs:
           print("v0.10 aplicado")
           PY
 
+      - name: FPS en la tuerca v0.11
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          pkg = pathlib.Path("app_mojo/src/main/java/git/artdeell/mojo")
+          def sub(p, old, new):
+              p = pathlib.Path(p)
+              t = p.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit(f"No se encontro {old!r} en {p}")
+              p.write_text(t.replace(old, new, 1), encoding="utf-8")
+
+          # Contar cada cuadro que el juego entrega a la pantalla
+          c = "glfw/src/egl_context.c"
+          sub(c, '#include <assert.h>', """#include <assert.h>
+          #include <time.h>
+
+          static void zkCountFrame(void)
+          {
+              static int frames = 0;
+              static struct timespec last;
+              struct timespec now;
+              clock_gettime(CLOCK_MONOTONIC, &now);
+              frames++;
+              double secs = (now.tv_sec - last.tv_sec) + (now.tv_nsec - last.tv_nsec) / 1e9;
+              if (secs < 1.0) return;
+              const char* path = getenv("ZK_FPS_FILE");
+              FILE* f = path ? fopen(path, "w") : NULL;
+              if (f) { fprintf(f, "%d", (int) (frames / secs + 0.5)); fclose(f); }
+              frames = 0;
+              last = now;
+          }""")
+          sub(c, 'eglSwapBuffers(_glfw.egl.display, window->context.egl.surface);',
+              'eglSwapBuffers(_glfw.egl.display, window->context.egl.surface);\n    zkCountFrame();')
+
+          sub(pkg / "game/GameActivity.java", "git.artdeell.mojo.ZkyUi.theme(this);", """git.artdeell.mojo.ZkyUi.theme(this);
+                  try {
+                      android.system.Os.setenv("ZK_FPS_FILE", new java.io.File(getCacheDir(), "zk_fps").getPath(), true);
+                  } catch (android.system.ErrnoException ignored) {}""")
+
+          # Numero dentro de la tuerca
+          b = pkg / "input/handleview/DrawerPullButton.java"
+          sub(b, 'canvas.drawText("\\u2699\\uFE0E", x, y - (paint.ascent() + paint.descent()) / 2, paint);',
+              """if (!PreferenceManager.getDefaultSharedPreferences(getContext()).getBoolean("zk_fps_on", false)) {
+                      canvas.drawText("\\u2699\\uFE0E", x, y - (paint.ascent() + paint.descent()) / 2, paint);
+                      return;
+                  }
+                  String fps = "--";
+                  java.io.File file = new java.io.File(getContext().getCacheDir(), "zk_fps");
+                  if (System.currentTimeMillis() - file.lastModified() < 3000) {
+                      try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader(file))) {
+                          String line = in.readLine();
+                          if (line != null) fps = line;
+                      } catch (java.io.IOException ignored) {}
+                  }
+                  paint.setFakeBoldText(true);
+                  paint.setTextSize(r * 0.8f);
+                  canvas.drawText(fps, x, y + r * 0.1f, paint);
+                  paint.setTextSize(r * 0.38f);
+                  canvas.drawText("FPS", x, y + r * 0.6f, paint);
+                  postInvalidateDelayed(1000);""")
+
+          # Activar y desactivar desde Configuraciones rapidas
+          sub("app_mojo/src/main/res/layout/dialog_quick_setting.xml", "📊 FPS (F3)", "📈 FPS en la tuerca")
+          d = pkg / "prefs/QuickSettingSideDialog.java"
+          old = """mDialogContent.findViewById(git.artdeell.mojo.R.id.zk_fps).setOnClickListener(v ->"""
+          t = d.read_text(encoding="utf-8")
+          i = t.index(old)
+          j = t.index("sendKeyPress(292));", i) + len("sendKeyPress(292));")
+          d.write_text(t[:i] + """android.widget.Button fpsButton = mDialogContent.findViewById(git.artdeell.mojo.R.id.zk_fps);
+                  fpsButton.setText(LauncherPreferences.DEFAULT_PREF.getBoolean("zk_fps_on", false) ? "📈 FPS en tuerca: Sí" : "📈 FPS en tuerca: No");
+                  fpsButton.setOnClickListener(v -> {
+                      boolean on = !LauncherPreferences.DEFAULT_PREF.getBoolean("zk_fps_on", false);
+                      LauncherPreferences.DEFAULT_PREF.edit().putBoolean("zk_fps_on", on).apply();
+                      fpsButton.setText(on ? "📈 FPS en tuerca: Sí" : "📈 FPS en tuerca: No");
+                      View gear = v.getRootView().findViewById(git.artdeell.mojo.R.id.drawer_button);
+                      if (gear != null) gear.invalidate();
+                  });""" + t[j:], encoding="utf-8")
+          if "import android.view.View;" not in d.read_text(encoding="utf-8"):
+              sub(d, "import ", "import android.view.View;\nimport ")
+          print("v0.11 aplicado")
+          PY
+
       - name: Obtener renderizador LTW
         uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
