@@ -1759,6 +1759,175 @@ jobs:
           print("v0.9 aplicado")
           PY
 
+      - name: Menus en juego v0.10
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          m = pathlib.Path("app_mojo/src/main")
+          res, pkg = m / "res", m / "java/git/artdeell/mojo"
+          A = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+          def sub(p, old, new, count=1):
+              t = p.read_text(encoding="utf-8")
+              if old not in t:
+                  raise SystemExit(f"No se encontro {old!r} en {p}")
+              p.write_text(t.replace(old, new, count), encoding="utf-8")
+
+          # Tuerca grande que se puede arrastrar
+          (pkg / "input/handleview/DrawerPullButton.java").write_text("""package git.artdeell.mojo.input.handleview;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.graphics.*;
+          import android.preference.PreferenceManager;
+          import android.util.AttributeSet;
+          import android.view.*;
+
+          public class DrawerPullButton extends View {
+              private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private float downX, downY, startX, startY;
+              private boolean dragging;
+
+              public DrawerPullButton(Context c) { this(c, null); }
+              public DrawerPullButton(Context c, AttributeSet a) { super(c, a); setClickable(true); }
+
+              @Override
+              protected void onDraw(Canvas canvas) {
+                  float x = getWidth() / 2f, y = getHeight() / 2f, r = Math.min(x, y) - 3;
+                  paint.setStyle(Paint.Style.FILL);
+                  paint.setColor(0xCC0B0B12);
+                  canvas.drawCircle(x, y, r, paint);
+                  android.util.TypedValue v = new android.util.TypedValue();
+                  getContext().getTheme().resolveAttribute(git.artdeell.mojo.R.attr.zkAccent, v, true);
+                  paint.setStyle(Paint.Style.STROKE);
+                  paint.setStrokeWidth(3);
+                  paint.setColor(v.data);
+                  canvas.drawCircle(x, y, r, paint);
+                  paint.setStyle(Paint.Style.FILL);
+                  paint.setColor(Color.WHITE);
+                  paint.setTextAlign(Paint.Align.CENTER);
+                  paint.setTextSize(r * 1.4f);
+                  canvas.drawText("\\u2699\\uFE0E", x, y - (paint.ascent() + paint.descent()) / 2, paint);
+              }
+
+              @Override
+              protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                  super.onLayout(changed, l, t, r, b);
+                  SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(getContext());
+                  View parent = (View) getParent();
+                  place(p.getFloat("zk_gear_x", 0.75f) * parent.getWidth() - getWidth() / 2f - l,
+                          p.getFloat("zk_gear_y", 0f) * parent.getHeight() - t);
+              }
+
+              private void place(float tx, float ty) {
+                  View parent = (View) getParent();
+                  setTranslationX(Math.max(-getLeft(), Math.min(tx, parent.getWidth() - getRight())));
+                  setTranslationY(Math.max(-getTop(), Math.min(ty, parent.getHeight() - getBottom())));
+              }
+
+              @Override
+              public boolean onTouchEvent(MotionEvent e) {
+                  switch (e.getActionMasked()) {
+                      case MotionEvent.ACTION_DOWN:
+                          downX = e.getRawX(); downY = e.getRawY();
+                          startX = getTranslationX(); startY = getTranslationY();
+                          dragging = false;
+                          break;
+                      case MotionEvent.ACTION_MOVE:
+                          float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                          if (Math.hypot(dx, dy) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) dragging = true;
+                          if (dragging) place(startX + dx, startY + dy);
+                          break;
+                      case MotionEvent.ACTION_UP:
+                          if (!dragging) performClick();
+                          else {
+                              View parent = (View) getParent();
+                              PreferenceManager.getDefaultSharedPreferences(getContext()).edit()
+                                      .putFloat("zk_gear_x", (getX() + getWidth() / 2f) / parent.getWidth())
+                                      .putFloat("zk_gear_y", getY() / parent.getHeight()).apply();
+                          }
+                          break;
+                  }
+                  return true;
+              }
+          }
+          """, encoding="utf-8")
+          x = res / "layout/activity_basemain.xml"
+          t = x.read_text(encoding="utf-8")
+          t, n = re.subn(r'(android:id="@\+id/drawer_button"\s+android:layout_width=)"40dp"(\s+android:layout_height=)"20dp"', r'\1"48dp"\2"48dp"', t)
+          if n != 1:
+              raise SystemExit("No se encontro la tuerca")
+          x.write_text(t, encoding="utf-8")
+
+          # Menu lateral en tarjetas
+          (res / "layout/zk_menu_item.xml").write_text(
+              f'<TextView {A} android:id="@android:id/text1" android:layout_width="match_parent" android:layout_height="wrap_content" '
+              'android:padding="14dp" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" '
+              'android:background="@drawable/zk_card" android:stateListAnimator="@animator/zk_press"/>', encoding="utf-8")
+          g = pkg / "game/GameActivity.java"
+          sub(g, "setContentView(resId);", "git.artdeell.mojo.ZkyUi.theme(this);\n        setContentView(resId);")
+          sub(g, 'navDrawer = findViewById(R.id.main_navigation_view);', """navDrawer = findViewById(R.id.main_navigation_view);
+                  navDrawer.setBackgroundResource(git.artdeell.mojo.R.drawable.zk_box);
+                  navDrawer.setDivider(null);
+                  navDrawer.setDividerHeight(8);
+                  navDrawer.setPadding(14, 14, 14, 14);""")
+          sub(g, "android.R.layout.simple_list_item_1, getResources().getStringArray(R.array.menu_customcontrol)",
+              "git.artdeell.mojo.R.layout.zk_menu_item, getResources().getStringArray(R.array.menu_customcontrol)")
+          sub(g, "android.R.layout.simple_list_item_1, getResources().getStringArray(R.array.menu_ingame)",
+              "git.artdeell.mojo.R.layout.zk_menu_item, zkMenu(getResources().getStringArray(R.array.menu_ingame))")
+          t = g.read_text(encoding="utf-8")
+          i = t.rindex("}")
+          g.write_text(t[:i] + """
+              private static String[] zkMenu(String[] items) {
+                  String[] icons = {"⛔  ", "📄  ", "⌨  ", "⚡  ", "🎮  "};
+                  for (int i = 0; i < items.length && i < icons.length; i++) items[i] = icons[i] + items[i];
+                  return items;
+              }
+          """ + t[i:], encoding="utf-8")
+
+          # Ajustes rapidos: panel nuevo con FPS e IP
+          sub(res / "layout/dialog_side_dialog.xml", "@drawable/background_control_editor", "@drawable/zk_box")
+          q = res / "layout/dialog_quick_setting.xml"
+          t = q.read_text(encoding="utf-8")
+          t = t[t.index("<androidx.constraintlayout"):]
+          head = t[:t.index(">")]
+          ns = " ".join(re.findall(r'xmlns:\w+="[^"]*"', head))
+          t = re.sub(r'\s*xmlns:\w+="[^"]*"', "", t)
+          def button(i, text):
+              return (f'<com.kdt.mcgui.MineButton android:id="@+id/{i}" android:layout_width="0dp" android:layout_height="48dp" '
+                      f'android:layout_weight="1" android:layout_margin="4dp" android:textAllCaps="false" android:text="{text}"/>')
+          q.write_text(f'<LinearLayout {ns} android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">'
+                       '<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">'
+                       + button("zk_fps", "📊 FPS (F3)") + button("zk_ip", "🌐 IP del servidor") + '</LinearLayout>\n' + t + '</LinearLayout>', encoding="utf-8")
+          d = pkg / "prefs/QuickSettingSideDialog.java"
+          sub(d, "bindLayout();", """bindLayout();
+                  mDialogContent.findViewById(git.artdeell.mojo.R.id.zk_fps).setOnClickListener(v ->
+                          git.artdeell.mojo.CallbackBridge.sendKeyPress(292));
+                  mDialogContent.findViewById(git.artdeell.mojo.R.id.zk_ip).setOnClickListener(v -> {
+                      android.content.Context c = v.getContext();
+                      new Thread(() -> {
+                          String ip = null;
+                          try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader(
+                                  new java.io.File(git.artdeell.mojo.Tools.DIR_GAME_HOME, "latestlog.txt")))) {
+                              for (String line; (line = in.readLine()) != null; ) {
+                                  int at = line.indexOf("Connecting to ");
+                                  if (at >= 0) ip = line.substring(at + 14).replace(", ", ":");
+                              }
+                          } catch (java.io.IOException ignored) {}
+                          String found = ip;
+                          v.post(() -> {
+                              if (found == null) {
+                                  android.widget.Toast.makeText(c, "Aún no entraste a ningún servidor", android.widget.Toast.LENGTH_LONG).show();
+                                  return;
+                              }
+                              ((android.content.ClipboardManager) c.getSystemService(android.content.Context.CLIPBOARD_SERVICE))
+                                      .setPrimaryClip(android.content.ClipData.newPlainText("IP", found));
+                              android.widget.Toast.makeText(c, "Último servidor: " + found + " (copiada)", android.widget.Toast.LENGTH_LONG).show();
+                          });
+                      }).start();
+                  });""")
+          print("v0.10 aplicado")
+          PY
+
       - name: Obtener renderizador LTW
         uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
