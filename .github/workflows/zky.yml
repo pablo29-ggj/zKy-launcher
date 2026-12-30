@@ -2683,6 +2683,298 @@ jobs:
           print("v0.15 aplicado")
           PY
 
+      - name: Menu de grabadora y rendimiento v0.16
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          m = pathlib.Path("app_mojo/src/main")
+          res, pkg = m / "res", m / "java/git/artdeell/mojo"
+          def rx(p, pat, new):
+              t, n = re.subn(pat, lambda x: x.expand(new) if "\\g<" in new else new, p.read_text(encoding="utf-8"), count=1, flags=re.S)
+              if not n:
+                  raise SystemExit(f"No se encontro {pat} en {p}")
+              p.write_text(t, encoding="utf-8")
+
+          # Menu de grabacion nuevo, usado en el juego y en el menu principal
+          (pkg / "ZkyRecordPanel.java").write_text(r"""package git.artdeell.mojo;
+
+          import android.app.ActivityManager;
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.util.TypedValue;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.widget.*;
+
+          public final class ZkyRecordPanel {
+              public interface Start { void start(int quality, int fps, boolean mic); }
+
+              @SuppressWarnings("deprecation")
+              public static boolean isRecording(Context c) {
+                  ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+                  for (ActivityManager.RunningServiceInfo s : am.getRunningServices(100))
+                      if (s.service.getClassName().equals("git.artdeell.mojo.ZkyRecorderService")) return true;
+                  return false;
+              }
+
+              private static int dp(Context c, int v) {
+                  return Math.round(v * c.getResources().getDisplayMetrics().density);
+              }
+
+              private static int accent(Context c) {
+                  TypedValue v = new TypedValue();
+                  return c.getTheme().resolveAttribute(git.artdeell.mojo.R.attr.zkAccent, v, true) ? v.data : 0xFF8B5CF6;
+              }
+
+              private static GradientDrawable box(Context c, int fill, int stroke, int radius) {
+                  GradientDrawable d = new GradientDrawable();
+                  d.setColor(fill);
+                  d.setCornerRadius(dp(c, radius));
+                  d.setStroke(dp(c, 1), stroke);
+                  return d;
+              }
+
+              private static TextView text(Context c, String value, int size, int color) {
+                  TextView t = new TextView(c);
+                  t.setText(value);
+                  t.setTextSize(size);
+                  t.setTextColor(color);
+                  return t;
+              }
+
+              private static int[] chips(LinearLayout panel, String title, int[] values, String unit, int selected) {
+                  Context c = panel.getContext();
+                  TextView label = text(c, title, 12, 0xFFA1A1AA);
+                  label.setPadding(0, dp(c, 10), 0, dp(c, 4));
+                  panel.addView(label);
+                  LinearLayout row = new LinearLayout(c);
+                  panel.addView(row);
+                  int[] choice = {values[0]};
+                  for (int value : values) if (value == selected) choice[0] = value;
+                  TextView[] all = new TextView[values.length];
+                  Runnable paint = () -> {
+                      for (int i = 0; i < values.length; i++) {
+                          boolean on = values[i] == choice[0];
+                          all[i].setBackground(box(c, on ? accent(c) : 0xFF1C1C28, on ? accent(c) : 0xFF33334A, 10));
+                          all[i].setTextColor(on ? Color.WHITE : 0xFFC4C4CF);
+                      }
+                  };
+                  for (int i = 0; i < values.length; i++) {
+                      int value = values[i];
+                      all[i] = text(c, value + unit, 12, Color.WHITE);
+                      all[i].setGravity(Gravity.CENTER);
+                      all[i].setOnClickListener(v -> { choice[0] = value; paint.run(); });
+                      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 36), 1);
+                      lp.setMargins(dp(c, 2), 0, dp(c, 2), 0);
+                      row.addView(all[i], lp);
+                  }
+                  paint.run();
+                  return choice;
+              }
+
+              public static View build(Context c, SharedPreferences prefs, Start start) {
+                  LinearLayout panel = new LinearLayout(c);
+                  panel.setOrientation(LinearLayout.VERTICAL);
+                  panel.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 14));
+                  panel.setBackground(box(c, 0xF20C0C14, accent(c), 18));
+
+                  TextView title = text(c, "⏺ Grabadora zKy", 17, Color.WHITE);
+                  title.setTypeface(Typeface.DEFAULT_BOLD);
+                  panel.addView(title);
+                  boolean recording = isRecording(c);
+
+                  int[] quality = chips(panel, "Calidad", new int[]{480, 720, 1080}, "p", prefs.getInt("q", 720));
+                  int[] fps = chips(panel, "Fotogramas por segundo", new int[]{25, 30, 60, 90, 120}, "", prefs.getInt("fps", 30));
+
+                  Switch mic = new Switch(c);
+                  mic.setText("🎙 Micrófono");
+                  mic.setTextColor(Color.WHITE);
+                  mic.setChecked(prefs.getBoolean("mic", true));
+                  mic.setPadding(0, dp(c, 10), 0, dp(c, 10));
+                  panel.addView(mic, new LinearLayout.LayoutParams(-1, -2));
+
+                  TextView go = text(c, recording ? "⏹ Detener grabación" : "⏺ Empezar a grabar", 14, Color.WHITE);
+                  go.setTypeface(Typeface.DEFAULT_BOLD);
+                  go.setGravity(Gravity.CENTER);
+                  go.setBackground(box(c, recording ? 0xFFDC2626 : accent(c), 0x55FFFFFF, 14));
+                  go.setOnClickListener(v -> {
+                      prefs.edit().putInt("q", quality[0]).putInt("fps", fps[0]).putBoolean("mic", mic.isChecked()).apply();
+                      start.start(quality[0], fps[0], mic.isChecked());
+                  });
+                  panel.addView(go, new LinearLayout.LayoutParams(-1, dp(c, 46)));
+                  return panel;
+              }
+          }
+          """, encoding="utf-8")
+
+          act = pkg / "ZkyRecordActivity.java"
+          rx(act, r"if \(state != null\) return;.*?(?=@Override\s+public void onRequestPermissionsResult)", r"""if (state != null) return;
+                  prefs = getSharedPreferences("zk_rec", MODE_PRIVATE);
+                  Intent in = getIntent();
+                  if (in.hasExtra("q")) {
+                      boolean mic = in.getBooleanExtra("mic", true);
+                      prefs.edit().putInt("q", in.getIntExtra("q", 720)).putInt("fps", in.getIntExtra("fps", 30)).putBoolean("mic", mic).apply();
+                      begin(mic);
+                      return;
+                  }
+                  Dialog dialog = new Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+                  ScrollView scroll = new ScrollView(this);
+                  scroll.addView(ZkyRecordPanel.build(this, prefs, (q, f, mic) -> {
+                      dialog.dismiss();
+                      begin(mic);
+                  }));
+                  dialog.setContentView(scroll);
+                  dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+                  dialog.setOnCancelListener(d -> finish());
+                  dialog.show();
+                  dialog.getWindow().setLayout(Math.round(340 * getResources().getDisplayMetrics().density), -2);
+              }
+
+              private void begin(boolean mic) {
+                  if (mic && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                      requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 1);
+                  else askScreen();
+              }
+
+              private void askScreen() {
+                  MediaProjectionManager manager = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+                  startActivityForResult(manager.createScreenCaptureIntent(), 2);
+              }
+
+              """)
+
+          # Discord: solo la version de Minecraft, sin el nombre del cargador
+          d = pkg / "ZkyDiscord.java"
+          rx(d, r"nativeShow\(version\);", "nativeShow(minecraft);")
+          rx(d, r"SharedPreferences prefs = ", """String minecraft = minecraftVersion(version);
+                  SharedPreferences prefs = """)
+          rx(d, r"public static void start\(", """private static String minecraftVersion(String id) {
+                  try {
+                      String base = new org.json.JSONObject(Tools.read(Tools.DIR_HOME_VERSION + "/" + id + "/" + id + ".json"))
+                              .optString("inheritsFrom", "");
+                      if (!base.isEmpty()) return base;
+                  } catch (Exception ignored) {}
+                  return id;
+              }
+
+              public static void start(""")
+
+          # Modo rendimiento (opcional, se puede revertir)
+          (pkg / "ZkyPerf.java").write_text(r"""package git.artdeell.mojo;
+
+          import java.io.*;
+          import java.util.*;
+          import git.artdeell.mojo.utils.MCOptionUtils;
+
+          public final class ZkyPerf {
+              // Solo toca opciones que esa version ya tiene en options.txt
+              public static void apply(File gameDir, boolean on) {
+                  try {
+                      File backup = new File(gameDir, "zk_perf_backup.txt");
+                      if (!on) {
+                          if (!backup.exists()) return;
+                          try (BufferedReader in = new BufferedReader(new FileReader(backup))) {
+                              for (String line; (line = in.readLine()) != null; ) {
+                                  int at = line.indexOf(':');
+                                  if (at > 0) MCOptionUtils.set(line.substring(0, at), line.substring(at + 1));
+                              }
+                          }
+                          MCOptionUtils.save();
+                          backup.delete();
+                          return;
+                      }
+                      Map<String, String> wanted = new LinkedHashMap<>();
+                      lower(wanted, "renderDistance", 6);
+                      lower(wanted, "simulationDistance", 5);
+                      lower(wanted, "entityDistanceScaling", 0.75);
+                      put(wanted, "particles", "2");
+                      put(wanted, "mipmapLevels", "0");
+                      put(wanted, "biomeBlendRadius", "0");
+                      put(wanted, "entityShadows", "false");
+                      put(wanted, "fancyGraphics", "false");
+                      put(wanted, "graphicsMode", "0");
+                      put(wanted, "enableVsync", "false");
+                      put(wanted, "maxFps", "260");
+                      String clouds = MCOptionUtils.get("renderClouds");
+                      if (clouds != null) wanted.put("renderClouds", clouds.startsWith("\"") ? "\"false\"" : "false");
+                      if (wanted.isEmpty()) return;
+                      if (!backup.exists()) {
+                          try (PrintWriter out = new PrintWriter(backup, "UTF-8")) {
+                              for (String key : wanted.keySet()) out.println(key + ":" + MCOptionUtils.get(key));
+                          }
+                      }
+                      for (Map.Entry<String, String> e : wanted.entrySet()) MCOptionUtils.set(e.getKey(), e.getValue());
+                      MCOptionUtils.save();
+                  } catch (Exception e) {
+                      android.util.Log.w("zKy", "No se pudo ajustar el rendimiento", e);
+                  }
+              }
+
+              private static void put(Map<String, String> wanted, String key, String value) {
+                  if (MCOptionUtils.get(key) != null) wanted.put(key, value);
+              }
+
+              private static void lower(Map<String, String> wanted, String key, double max) {
+                  String now = MCOptionUtils.get(key);
+                  if (now == null) return;
+                  try {
+                      if (Double.parseDouble(now) > max) wanted.put(key, max == (int) max ? String.valueOf((int) max) : String.valueOf(max));
+                  } catch (NumberFormatException ignored) {}
+              }
+          }
+          """, encoding="utf-8")
+
+          rx(pkg / "game/GameActivity.java", r"MCOptionUtils\.load\(instance\.getGameDirectory\(\)\.getAbsolutePath\(\)\);",
+             """MCOptionUtils.load(instance.getGameDirectory().getAbsolutePath());
+                  git.artdeell.mojo.ZkyPerf.apply(instance.getGameDirectory(), LauncherPreferences.DEFAULT_PREF.getBoolean("zk_perf_on", false));
+                  if (LauncherPreferences.DEFAULT_PREF.getBoolean("zk_perf_on", false))
+                      LauncherPreferences.PREF_SCALE_FACTOR = Math.min(LauncherPreferences.PREF_SCALE_FACTOR, 0.7f);""")
+
+          rx(res / "layout/dialog_quick_setting.xml", r'(android:id="@\+id/zk_discord"[^>]*/>)',
+             r'\g<1><com.kdt.mcgui.MineButton android:id="@+id/zk_perf" android:layout_width="match_parent" android:layout_height="48dp" '
+             'android:layout_margin="4dp" android:textAllCaps="false" android:textSize="12sp" android:text="Modo rendimiento"/>')
+
+          q = pkg / "prefs/QuickSettingSideDialog.java"
+          rx(q, r"mDialogContent\.findViewById\(git\.artdeell\.mojo\.R\.id\.zk_rec\)\.setOnClickListener.*?ZkyRecordActivity\.class\)\)\);",
+             """View discordAnchor = mDialogContent.findViewById(git.artdeell.mojo.R.id.zk_discord);
+                  ViewGroup zkBox = (ViewGroup) discordAnchor.getParent();
+                  View[] recordPanel = {null};
+                  mDialogContent.findViewById(git.artdeell.mojo.R.id.zk_rec).setOnClickListener(button -> {
+                      if (recordPanel[0] != null) {
+                          zkBox.removeView(recordPanel[0]);
+                          recordPanel[0] = null;
+                          return;
+                      }
+                      Context c = button.getContext();
+                      recordPanel[0] = git.artdeell.mojo.ZkyRecordPanel.build(c, c.getSharedPreferences("zk_rec", Context.MODE_PRIVATE), (quality, fps, mic) -> {
+                          c.startActivity(new android.content.Intent(c, git.artdeell.mojo.ZkyRecordActivity.class)
+                                  .putExtra("q", quality).putExtra("fps", fps).putExtra("mic", mic));
+                          zkBox.removeView(recordPanel[0]);
+                          recordPanel[0] = null;
+                      });
+                      zkBox.addView(recordPanel[0], zkBox.indexOfChild(button.getParent() instanceof View ? (View) button.getParent() : discordAnchor) + 1);
+                  });
+                  android.widget.Button perfButton = mDialogContent.findViewById(git.artdeell.mojo.R.id.zk_perf);
+                  perfButton.setText(LauncherPreferences.DEFAULT_PREF.getBoolean("zk_perf_on", false) ? "⚡ Modo rendimiento: ON" : "⚡ Modo rendimiento: OFF");
+                  perfButton.setOnClickListener(v -> {
+                      boolean on = !LauncherPreferences.DEFAULT_PREF.getBoolean("zk_perf_on", false);
+                      LauncherPreferences.DEFAULT_PREF.edit().putBoolean("zk_perf_on", on).apply();
+                      perfButton.setText(on ? "⚡ Modo rendimiento: ON" : "⚡ Modo rendimiento: OFF");
+                      android.widget.Toast.makeText(v.getContext(), "Cierra el juego y vuelve a abrirlo para aplicarlo", android.widget.Toast.LENGTH_LONG).show();
+                  });""")
+          if "import android.view.ViewGroup;" not in q.read_text(encoding="utf-8"):
+              rx(q, r"import ", "import android.view.ViewGroup;\nimport ")
+          # Mantener el 70 % despues de volver del editor de controles
+          rx(pkg / "game/GameActivity.java", r"LauncherPreferences\.loadPreferences\(getApplicationContext\(\)\);",
+             """LauncherPreferences.loadPreferences(getApplicationContext());
+                      if (LauncherPreferences.DEFAULT_PREF.getBoolean("zk_perf_on", false))
+                          LauncherPreferences.PREF_SCALE_FACTOR = Math.min(LauncherPreferences.PREF_SCALE_FACTOR, 0.7f);""")
+          print("v0.16 aplicado")
+          PY
+
       - name: Obtener renderizador LTW
         uses: dawidd6/action-download-artifact@v6
         continue-on-error: true
